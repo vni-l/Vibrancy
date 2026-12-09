@@ -2,7 +2,7 @@
 
 Seu espaço pessoal para escrever, organizar ideias e conectar notas no Android. O Vibrancy guarda o conteúdo no aparelho, funciona offline e permite levar seus arquivos em Markdown e ZIP para outros aplicativos.
 
-[Baixar o preview 0.13.9.b.1](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9.b.1) · [Ver versões e correções](https://github.com/vni-l/Vibrancy/releases)
+[Baixar a versão estável](https://github.com/vni-l/Vibrancy/releases/latest) · [Ver versões e correções](https://github.com/vni-l/Vibrancy/releases)
 
 ## Conheça o Vibrancy
 
