@@ -9,7 +9,7 @@ Seu espaço pessoal para escrever, organizar ideias e conectar notas no Android.
 <table>
   <tr>
     <td align="center"><strong>Recentes</strong><br><img src="docs/imagens/recentes.png" width="300" alt="Tela inicial do Vibrancy com notas recentes, busca e nota em destaque"></td>
-    <td align="center"><strong>Editor</strong><br><img src="docs/imagens/editor.png" width="300" alt="Editor de notas do Vibrancy com teclado aberto"></td>
+    <td align="center"><strong>Editor</strong><br><img src="docs/imagens/editor.png" width="300" alt="Nota aberta no editor do Vibrancy, com texto e tarefas"></td>
   </tr>
 </table>
 
