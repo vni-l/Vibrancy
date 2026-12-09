@@ -1,7 +1,8 @@
-<!-- Traçado de logotipo-flor-sem-moldura-sem-fundo.svg, com reforço para o tamanho do ícone. -->
+<!-- Flor do logotipo com fundo branco e traços reforçados para o ícone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp" android:height="48dp"
     android:viewportWidth="1016" android:viewportHeight="1016">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M0,0 H1016 V1016 H0 Z" />
     <group android:translateX="-102" android:translateY="-150">
         <path android:pathData="M 536 529 C 476 601 393 732 399.7 850 C 404 974 496 1051 642 1040 C 725 1031 813 1008 888 1008 C 933 1008 982 1019 988 1039 C 997 1065 936 1098 858 1098 C 788 1098 708 1071 642 1040 C 533 989 457 914 450.5 820 C 445.8 765 464 716 474.8 680 C 477 672.6 479.4 665.4 481.8 658.3"
             android:strokeColor="#FF080808" android:strokeWidth="21" />
