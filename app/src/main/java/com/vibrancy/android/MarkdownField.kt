@@ -77,7 +77,7 @@ internal fun MarkdownField(
     cursorVisible: Boolean,
     style: TextStyle,
     modifier: Modifier = Modifier,
-    notes: List<Note>,
+    notes: List<NoteHeader>,
     showPlaceholder: Boolean,
     viewportHeight: Int,
     focusOffset: Int?,

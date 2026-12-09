@@ -110,7 +110,7 @@ private enum class HomeTip(val title: String, val message: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: () -> Unit, export: (Note?) -> Unit) {
+fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: () -> Unit, export: (NoteHeader?) -> Unit) {
     val state by model.ui.collectAsStateWithLifecycle()
     val draft = state.draft
     val noteUiState = rememberSaveableStateHolder()
@@ -308,18 +308,15 @@ private fun ColumnScope.NoteHome(
     pager: PagerState,
     creatingFolder: Boolean,
     closeCreate: () -> Unit,
-    open: (Note) -> Unit,
+    open: (NoteHeader) -> Unit,
 ) {
-    val results by produceState(state.notes, state.notes, query, search) {
-        val term = query.trim()
-        if (term.isEmpty()) {
-            value = state.notes
-        } else {
+    val term = query.trim()
+    val results = if (term.isEmpty()) state.notes else key(term, search) {
+        val matches by produceState<List<NoteHeader>?>(null, state.notes) {
             delay(160)
-            value = withContext(Dispatchers.Default) {
-                state.notes.filter { search.matches(it, term) }
-            }
+            value = model.search(state.notes, search, term)
         }
+        matches
     }
     val recentList = rememberLazyListState()
     var previousPin by rememberSaveable { mutableStateOf(state.pinnedNoteId?.toString()) }
@@ -371,7 +368,7 @@ private fun ColumnScope.NoteHome(
             )
         }
     }
-    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (state.busy || (state.indexing && state.notes.isEmpty())) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (state.unreadable > 0) Text("Arquivos que não puderam ser lidos: ${state.unreadable}.")
     Row(
         Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.Center,
@@ -407,11 +404,11 @@ private fun ColumnScope.NoteHome(
     HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
         if (page == 0) {
             Column(Modifier.fillMaxSize()) {
-                RecentNotes(state, results, query, recentList, model, open)
+                RecentNotes(state, results.orEmpty(), query, results == null, recentList, model, open)
             }
         } else {
             LibraryScreen(
-                state, results, query.isNotBlank(), libraryList, expandedFolder,
+                state, results.orEmpty(), query.isNotBlank(), results == null, libraryList, expandedFolder,
                 onFolderExpanded = { expandedFolder = it }, creatingFolder = creatingFolder,
                 closeCreate = closeCreate, model = model, open = open,
                 onMoveRequested = { focus.clearFocus(); keyboard?.hide() },
@@ -423,14 +420,26 @@ private fun ColumnScope.NoteHome(
 @Composable
 private fun RecentNotes(
     state: NotesState,
-    results: List<Note>,
+    results: List<NoteHeader>,
     query: String,
+    searching: Boolean,
     list: LazyListState,
     model: NotesViewModel,
-    open: (Note) -> Unit,
+    open: (NoteHeader) -> Unit,
 ) {
-    val home = remember(state.notes, results, state.pinnedNoteId, query.isBlank()) {
-        homeNotes(state.notes, results, state.pinnedNoteId, searching = query.isNotBlank())
+    var pageLimit by rememberSaveable(query) { mutableIntStateOf(homePageSize) }
+    val home = remember(state.notes, results, state.pinnedNoteId, query.isBlank(), pageLimit) {
+        homeNotes(state.notes, results, state.pinnedNoteId, searching = query.isNotBlank(), limit = pageLimit)
+    }
+    // A âncora por UUID do LazyColumn pode seguir o antigo primeiro card quando
+    // o destaque chega em um lote posterior. Preserve o topo se ele ainda estiver visível.
+    val firstId = home.pages.firstOrNull()?.id
+    var previousFirstId by remember { mutableStateOf(firstId) }
+    SideEffect {
+        if (previousFirstId != firstId && list.firstVisibleItemIndex == 0 && !list.isScrollInProgress) {
+            list.requestScrollToItem(0)
+        }
+        previousFirstId = firstId
     }
     var spotlightId by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = spotlightId?.let { id -> state.notes.firstOrNull { it.id.toString() == id } }
@@ -439,13 +448,22 @@ private fun RecentNotes(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
-    if (!state.busy && home.pages.isEmpty() && state.error == null) {
+    if (!state.busy && !state.indexing && !searching && home.pages.isEmpty() && state.error == null) {
         Text(
             if (query.isBlank()) "Crie sua primeira página ou importe um arquivo Markdown."
             else "Nenhuma página encontrada.",
             Modifier.padding(vertical = 20.dp),
             color = colors.onSurfaceVariant,
         )
+    }
+    LaunchedEffect(list, home.pages.size, results.size, query) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { last ->
+                if (last >= 0 && last >= home.pages.size - prefetchDistance) {
+                    if (query.isBlank() && pageLimit >= results.size - prefetchDistance) model.requestCachedPage()
+                    if (pageLimit < results.size) pageLimit += homePageSize
+                }
+            }
     }
     // Prepare as próximas prévias na direção da rolagem e cancele o trabalho anterior ao mudar de posição.
     LaunchedEffect(list, home.pages, home.featuredId, colors) {
@@ -458,7 +476,7 @@ private fun RecentNotes(
         }.collectLatest { (first, last) ->
             if (first != previousFirst) forward = first > previousFirst
             previousFirst = first
-            val upcoming = if (forward) (last + 1)..(last + 4) else (first - 1) downTo (first - 4)
+            val upcoming = if (forward) (last + 1)..(last + prefetchDistance) else (first - 1) downTo (first - prefetchDistance)
             for (index in upcoming) {
                 val note = home.pages.getOrNull(index) ?: continue
                 val featured = note.id == home.featuredId
@@ -546,7 +564,7 @@ private fun RecentNotes(
 
 @Composable
 private fun NoteCardContent(
-    note: Note,
+    note: NoteHeader,
     model: NotesViewModel,
     expanded: Boolean,
     label: String?,
@@ -598,7 +616,7 @@ private fun NoteCardContent(
 }
 
 @Composable
-internal fun rememberNoteDate(note: Note): String? = remember(note.createdAt, note.updatedAt) {
+internal fun rememberNoteDate(note: NoteHeader): String? = remember(note.createdAt, note.updatedAt) {
     (note.createdAt ?: note.updatedAt).takeIf { it > 0L }?.let {
         noteCardDate.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
     }
@@ -613,7 +631,7 @@ private fun rememberKeyboardVisible(): Boolean = WindowInsets.isImeVisible
 @Composable
 private fun NoteEditor(
     draft: Note,
-    notes: List<Note>,
+    notes: List<NoteHeader>,
     busy: Boolean,
     dirty: Boolean,
     saving: Boolean,

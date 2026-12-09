@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,12 +19,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.nio.file.NoSuchFileException
 import java.io.IOException
 import java.util.UUID
 
 data class NotesState(
-    val notes: List<Note> = emptyList(),
+    val indexing: Boolean = true,
+    val notes: List<NoteHeader> = emptyList(),
     val draft: Note? = null,
     val noteHistory: List<UUID> = emptyList(),
     val busy: Boolean = true,
@@ -72,7 +76,16 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         ),
     )
     val ui = state.asStateFlow()
-    internal val recentPreviews = RecentPreviewCache()
+    private val index = NoteIndex(app)
+    internal val recentPreviews = RecentPreviewCache(load = ::loadPreview)
+    // Main-thread overlay of confirmed edits during this scan, including deletion tombstones.
+    private var scanEdits: MutableMap<UUID, NoteHeader?>? = null
+    private var scanJob: Job? = null
+    private var pageJob: Job? = null
+    private var warmCursor: NoteHeader? = null
+    private val pendingPreviews = mutableMapOf<UUID, Job>()
+    private val imageLocks = Array(8) { Mutex() }
+    private val decodeSlots = kotlinx.coroutines.sync.Semaphore(2)
     private data class ThumbnailKey(val id: UUID, val modifiedAt: Long, val length: Long)
     private val featuredThumbnails = object : LruCache<ThumbnailKey, Bitmap>(2 * 1024 * 1024) {
         override fun sizeOf(key: ThumbnailKey, value: Bitmap): Int = value.allocationByteCount
@@ -96,7 +109,9 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
             writes.withLock {
                 if (state.value.draft != null || state.value.busy || state.value.unreadable != 0) return@withLock
                 try {
-                    withContext(Dispatchers.IO) { maintainAttachments(attachments.toPath(), store, drafts) }
+                    withContext(Dispatchers.IO) {
+                        maintainAttachments(attachments.toPath(), store, drafts) { ensureActive() }
+                    }
                     lastPhotoScan = android.os.SystemClock.elapsedRealtime()
                 } catch (error: IOException) {
                     // Maintenance is optional. Retry on the next visit to the list.
@@ -107,6 +122,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        viewModelScope.coroutineContext[Job]?.invokeOnCompletion { index.close() }
         reload(restore = true)
         viewModelScope.launch {
             val photo = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(photoPath.toString()) }
@@ -156,7 +172,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deleteNote(note: Note) {
+    fun deleteNote(note: NoteHeader) {
         if (state.value.busy || state.value.draft != null) return
         state.update { it.copy(busy = true) }
         viewModelScope.launch {
@@ -164,12 +180,17 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                 writes.withLock {
                     withContext(Dispatchers.IO) {
                         // A leftover checkpoint for this page must not resurrect it on launch.
+                        val source = store.read(note.id)
+                        if (source.revision != note.revision || source.title != note.title) throw NoteConflict()
                         if (drafts.read()?.id == note.id) drafts.clear()
-                        store.delete(note)
+                        store.delete(source)
                     }
                     forgetStoredNote(note.id)
                     schedulePhotoMaintenance()
                 }
+            } catch (conflict: NoteConflict) {
+                try { writes.withLock { refreshOriginal(note.id) } } catch (_: IOException) { /* Nova leitura indisponível. */ }
+                state.update { it.copy(error = "A nota mudou desde a confirmação de exclusão.") }
             } catch (error: IOException) {
                 state.update { it.copy(error = "Não foi possível apagar a nota. ${error.message.orEmpty()}") }
             } finally {
@@ -180,6 +201,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // Called under writes after the Markdown file has been removed.
     private suspend fun forgetStoredNote(id: UUID) {
+        removeFromIndex(id)
         val before = state.value
         val cleaned = before.library.move(id, null)
         if (before.libraryReadable && cleaned != before.library) {
@@ -216,19 +238,22 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun attachmentPreview(id: java.util.UUID, sampleSize: Int): Bitmap? = withContext(Dispatchers.IO) {
-        BitmapFactory.decodeFile(attachments.resolve("$id.jpg").path, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+    suspend fun attachmentPreview(id: UUID, sampleSize: Int): Bitmap? = withContext(Dispatchers.IO) {
+        imageLocks[Math.floorMod(id.hashCode(), imageLocks.size)].withLock {
+            val file = attachments.resolve("$id.jpg")
+            val length = file.length()
+            if (length == 0L) return@withLock null
+            val key = ThumbnailKey(id, file.lastModified(), length)
+            if (sampleSize == 8) featuredThumbnails.get(key)?.let { return@withLock it }
+            val bitmap = decodeSlots.withPermit {
+                BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+            }
+            if (sampleSize == 8 && bitmap != null) featuredThumbnails.put(key, bitmap)
+            bitmap
+        }
     }
 
-    internal suspend fun featuredThumbnail(id: UUID): Bitmap? = withContext(Dispatchers.IO) {
-        val file = attachments.resolve("$id.jpg")
-        val length = file.length()
-        if (length == 0L) return@withContext null
-        val key = ThumbnailKey(id, file.lastModified(), length)
-        featuredThumbnails.get(key)
-            ?: BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 })
-                ?.also { featuredThumbnails.put(key, it) }
-    }
+    internal suspend fun featuredThumbnail(id: UUID): Bitmap? = attachmentPreview(id, 8)
 
     fun saveWorkspace(name: String, tone: BackgroundTone) {
         val label = name.trim().ifEmpty { "Meu perfil" }
@@ -272,7 +297,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                 preferences.edit().putString("firstEditorTipPage", page.id.toString()).apply()
             }
         }
-        open(page)
+        navigate(page.id, emptyList(), page)
         return page.id
     }
 
@@ -304,47 +329,162 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun reload(restore: Boolean = false) = viewModelScope.launch {
-        state.update { it.copy(busy = true, error = null) }
-        try {
-            val (listing, library) = withContext(Dispatchers.IO) {
-                val listing = store.list()
-                val library = try { libraryStore.load() } catch (_: IOException) { null }
-                listing to library
+    internal suspend fun readNote(id: UUID): Note? = withContext(Dispatchers.IO) {
+        try { store.read(id) } catch (_: IOException) { null }
+    }
+
+    internal suspend fun search(notes: List<NoteHeader>, scope: NoteSearch, term: String) =
+        store.search(notes, scope, term)
+
+    internal suspend fun loadPreview(header: NoteHeader): IndexedPreview? {
+        pendingPreviews[header.id]?.join()
+        withContext(Dispatchers.IO) { index.preview(header) }?.let { return it }
+        // Recupera também uma linha isolada cujo payload foi danificado.
+        val entry = try {
+            val stamp = withContext(Dispatchers.IO) { store.stamp(header.id) }
+            store.prepare(header.id, stamp)
+        } catch (_: IOException) { null } ?: return null
+        if (entry.row.header.revision != header.revision) return null
+        writes.withLock {
+            withContext(Dispatchers.IO) {
+                if (matchesSource(entry.row)) index.put(listOf(entry))
             }
-            state.update {
-                it.copy(
-                    notes = listing.notes, unreadable = listing.unreadable,
-                    library = library ?: NoteLibrary(), libraryReadable = library != null,
-                )
-            }
-            if (restore) {
-                val pending = withContext(Dispatchers.IO) { drafts.read() }
-                if (pending != null) {
-                    val saved = listing.notes.find { it.id == pending.id }
-                    if (!pending.hasContent || (saved != null && saved.title == pending.title && saved.body == pending.body)) {
-                        withContext(Dispatchers.IO) { drafts.clear() }
-                    } else {
-                        state.update { it.copy(draft = pending, dirty = true) }
-                    }
-                }
-            }
-            if (restore && listing.unreadable == 0 && (state.value.pinnedNoteId != null || library?.assignments?.isNotEmpty() == true)) {
-                val known = listing.notes.mapTo(mutableSetOf()) { it.id }
-                state.value.draft?.let { known += it.id }
-                if (state.value.pinnedNoteId?.let { it !in known } == true) pinNote(null)
-                if (library != null && library.assignments.keys.any { it !in known }) {
-                    val cleaned = library.copy(assignments = library.assignments.filterKeys { it in known })
-                    withContext(Dispatchers.IO) { libraryStore.save(cleaned) }
-                    state.update { it.copy(library = cleaned) }
-                }
-            }
-            schedulePhotoMaintenance()
-        } catch (error: IOException) {
-            state.update { it.copy(error = "Não foi possível abrir as páginas. ${error.message.orEmpty()}") }
-        } finally {
-            state.update { it.copy(busy = false) }
         }
+        return entry.preview
+    }
+
+    private fun matchesSource(row: IndexRow): Boolean = try {
+        store.stamp(row.header.id) == row.stamp
+    } catch (_: IOException) { false }
+
+    fun reload(restore: Boolean = false) {
+        if (scanJob?.isActive == true) return
+        scanJob = viewModelScope.launch {
+            val edits = mutableMapOf<UUID, NoteHeader?>()
+            scanEdits = edits
+            state.update { it.copy(busy = true, indexing = true, error = null) }
+            var initializing = true
+            try {
+                val pin = state.value.pinnedNoteId
+                val (first, cursor) = withContext(Dispatchers.IO) {
+                    val rows = index.firstPage(pin)
+                    rows.filter(::matchesSource).map { it.header }.sortedWith(recentOrder) to
+                        rows.getOrNull(homePageSize - 1)?.header
+                }
+                warmCursor = cursor
+                val pinned = if (pin != null && first.none { it.id == pin }) {
+                    try {
+                        val stamp = withContext(Dispatchers.IO) { store.stamp(pin) }
+                        store.prepare(pin, stamp)?.also { withContext(Dispatchers.IO) { index.put(listOf(it)) } }
+                    } catch (_: IOException) { null }
+                } else null
+                state.update { it.copy(notes = pinned?.let { first.withHeader(it.row.header) } ?: first) }
+                val library = withContext(Dispatchers.IO) {
+                    try { libraryStore.load() } catch (_: IOException) { null }
+                }
+                if (restore) restoreCheckpoint()
+                state.update { it.copy(library = library ?: NoteLibrary(), libraryReadable = library != null, busy = false) }
+                initializing = false
+                val unreadable = store.reconcile(index, pin, writes, edits) { notes, failures ->
+                    warmCursor = null
+                    state.update { it.copy(notes = notes, unreadable = failures) }
+                }
+                if (restore && unreadable == 0) writes.withLock { cleanupMissingOrganization() }
+                schedulePhotoMaintenance()
+            } catch (error: java.nio.file.DirectoryIteratorException) {
+                state.update { it.copy(error = "Não foi possível listar as páginas.") }
+            } catch (error: IOException) {
+                state.update { it.copy(error = "Não foi possível abrir as páginas. ${error.message.orEmpty()}") }
+            } finally {
+                if (scanEdits === edits) {
+                    warmCursor = null
+                    scanEdits = null
+                    state.update { it.copy(indexing = false, busy = if (initializing) false else it.busy) }
+                }
+            }
+        }
+    }
+
+    // Enquanto a enumeração roda, a rolagem pode avançar diretamente pelo índice de ordenação.
+    internal fun requestCachedPage() {
+        val last = warmCursor ?: return
+        if (pageJob?.isActive == true) return
+        pageJob = viewModelScope.launch {
+            val (headers, next) = withContext(Dispatchers.IO) {
+                val rows = index.pageAfter(last)
+                rows.filter(::matchesSource).map { it.header } to rows.getOrNull(homePageSize - 1)?.header
+            }
+            if (last != warmCursor) return@launch
+            warmCursor = next
+            val fresh = headers.filterNot { scanEdits?.containsKey(it.id) == true }
+            state.update { current ->
+                current.copy(notes = (current.notes + fresh).distinctBy { it.id }.sortedWith(recentOrder))
+            }
+        }
+    }
+
+    private suspend fun refreshOriginal(id: UUID) {
+        val source = try { withContext(Dispatchers.IO) { store.read(id) } }
+            catch (_: NoSuchFileException) { null }
+        if (source == null) forgetStoredNote(id) else {
+            val header = indexSaved(source)
+            state.update { it.copy(notes = it.notes.withHeader(header)) }
+        }
+    }
+
+    private suspend fun restoreCheckpoint() {
+        val pending = withContext(Dispatchers.IO) { drafts.read() } ?: return
+        val saved = readNote(pending.id)
+        if (!pending.hasContent || (saved?.title == pending.title && saved.body == pending.body)) {
+            withContext(Dispatchers.IO) { drafts.clear() }
+        } else state.update { it.copy(draft = pending, dirty = true) }
+    }
+
+    private suspend fun cleanupMissingOrganization() {
+        val current = state.value
+        val candidates = current.library.assignments.keys + listOfNotNull(current.pinnedNoteId)
+        if (candidates.isEmpty()) return
+        val known = current.notes.mapTo(mutableSetOf()) { it.id }
+        current.draft?.let { known += it.id }
+        val absent = withContext(Dispatchers.IO) {
+            candidates.filter { it !in known && Files.notExists(store.directory.resolve("$it.md")) }.toSet()
+        }
+        if (state.value.pinnedNoteId in absent) pinNote(null)
+        if (current.libraryReadable && current.library.assignments.keys.any { it in absent }) {
+            val cleaned = current.library.copy(assignments = current.library.assignments.filterKeys { it !in absent })
+            withContext(Dispatchers.IO) { libraryStore.save(cleaned) }
+            state.update { it.copy(library = cleaned) }
+        }
+    }
+
+    // Chamado sob writes, depois do commit Markdown. A preparação nunca bloqueia o checkpoint seguinte.
+    private suspend fun indexSaved(note: Note): NoteHeader {
+        val stamp = withContext(Dispatchers.IO) {
+            try { store.stamp(note.id) } catch (_: IOException) { null }
+        }
+        val header = note.header().copy(updatedAt = stamp?.updatedAt ?: note.updatedAt)
+        scanEdits?.put(note.id, header)
+        pendingPreviews.remove(note.id)?.cancel()
+        if (stamp != null) {
+            pendingPreviews[note.id] = viewModelScope.launch {
+                try {
+                    val preview = preparePreview(note.body)
+                    val row = IndexRow(header, stamp)
+                    writes.withLock {
+                        withContext(Dispatchers.IO) { if (matchesSource(row)) index.put(listOf(PreparedRow(row, preview))) }
+                    }
+                } finally {
+                    if (pendingPreviews[note.id] === coroutineContext[Job]) pendingPreviews.remove(note.id)
+                }
+            }
+        }
+        return header
+    }
+
+    private suspend fun removeFromIndex(id: UUID) {
+        scanEdits?.put(id, null)
+        pendingPreviews.remove(id)?.cancel()
+        withContext(Dispatchers.IO) { index.remove(id) }
     }
 
     fun theme(dark: Boolean) {
@@ -427,47 +567,49 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { writes.withLock { savePending() } }
     }
 
-    fun open(note: Note) = navigate(note, emptyList())
+    fun open(note: NoteHeader) = navigate(note.id, emptyList())
 
-    fun openLinked(note: Note) {
+    fun openLinked(note: NoteHeader) {
         val current = state.value
         val source = current.draft ?: return
-        navigate(note, current.noteHistory + source.id)
+        navigate(note.id, current.noteHistory + source.id)
     }
 
     fun backFromNote() {
         val current = state.value
-        val available = current.notes.associateBy { it.id }
-        val index = current.noteHistory.indexOfLast { it in available }
-        if (index < 0) {
-            navigate(null, emptyList())
-        } else {
-            navigate(available.getValue(current.noteHistory[index]), current.noteHistory.take(index))
-        }
+        val index = current.noteHistory.indexOfLast { id -> current.notes.any { it.id == id } }
+        navigate(current.noteHistory.getOrNull(index), if (index < 0) emptyList() else current.noteHistory.take(index))
     }
 
-    private fun navigate(note: Note?, history: List<UUID>) {
+    private fun navigate(id: UUID?, history: List<UUID>, newPage: Note? = null) {
         if (state.value.busy) return
+        if (id != null) photoMaintenance?.cancel()
         state.update { it.copy(busy = true) }
         timer?.cancel()
         viewModelScope.launch {
             try {
                 writes.withLock {
                     if (savePending()) {
-                        emptiedInEditor?.let { id ->
-                            if (id != note?.id) {
-                                forgetStoredNote(id)
+                        emptiedInEditor?.let { emptied ->
+                            if (emptied != id) {
+                                forgetStoredNote(emptied)
                                 emptiedInEditor = null
                             }
                         }
-                        if (note == null) schedulePhotoMaintenance()
-                        val latest = state.value.notes.firstOrNull { it.id == note?.id } ?: note
+                        if (id == null) schedulePhotoMaintenance()
+                        val latest = newPage ?: id?.let { withContext(Dispatchers.IO) { store.read(it) } }
+                        if (latest?.revision != null && state.value.notes.firstOrNull { it.id == latest.id }?.revision != latest.revision) {
+                            val header = indexSaved(latest)
+                            state.update { it.copy(notes = it.notes.withHeader(header)) }
+                        }
                         editHistory.clear()
                         historyPage = latest?.id
                         state.update { it.copy(draft = latest, noteHistory = history, error = null,
                             canUndo = false, canRedo = false, redoCaret = null) }
                     }
                 }
+            } catch (error: IOException) {
+                state.update { it.copy(error = "Não foi possível abrir a nota. ${error.message.orEmpty()}") }
             } finally {
                 state.update { it.copy(busy = false) }
             }
@@ -489,8 +631,9 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                     historyPage = copy.id
                     state.update { it.copy(draft = copy, dirty = true, error = null, canUndo = false, canRedo = false, redoCaret = null) }
                     if (savePending()) {
-                        val listing = withContext(Dispatchers.IO) { store.list() }
-                        state.update { it.copy(notes = listing.notes, unreadable = listing.unreadable) }
+                        try { refreshOriginal(original.id) } catch (_: IOException) {
+                            state.update { it.copy(error = "Cópia salva. Não foi possível reler a nota original.") }
+                        }
                     }
                 }
             } catch (error: IOException) {
@@ -508,12 +651,17 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 writes.withLock {
+                    val id = state.value.draft?.id
                     withContext(Dispatchers.IO) { drafts.clear() }
-                    emptiedInEditor?.let { forgetStoredNote(it) }
                     emptiedInEditor = null
                     state.update { it.copy(draft = null, noteHistory = emptyList(), dirty = false, error = null) }
+                    if (id != null) {
+                        try { refreshOriginal(id) } catch (_: IOException) {
+                            state.update { it.copy(error = "Não foi possível reler a versão em disco.") }
+                        }
+                    }
                 }
-                reload()
+                state.update { it.copy(busy = false) }
             } catch (error: IOException) {
                 state.update { it.copy(busy = false, error = "Falha ao descartar. ${error.message.orEmpty()}") }
             }
@@ -534,6 +682,8 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                 // Adia a limpeza da pasta/fixação até sair, caso a pessoa esvazie e reescreva a página.
                 if (saved == null && draft.revision != null) emptiedInEditor = draft.id
                 if (saved != null) emptiedInEditor = null
+                val header = saved?.let { indexSaved(it) }
+                if (saved == null) removeFromIndex(draft.id)
                 state.update { latest ->
                     val edited = latest.draft ?: draft
                     val moreEdits = edited.title != draft.title || edited.body != draft.body
@@ -546,7 +696,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                         )
                     } else {
                         latest.copy(
-                            notes = listOf(saved) + latest.notes.filterNot { it.id == saved.id },
+                            notes = latest.notes.withHeader(requireNotNull(header)),
                             draft = edited.copy(
                                 revision = saved.revision, updatedAt = saved.updatedAt, createdAt = saved.createdAt,
                             ),
@@ -578,17 +728,17 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         state.update { it.copy(busy = true) }
         viewModelScope.launch {
             try {
-                val imported = writes.withLock {
+                val (imported, header) = writes.withLock {
                     withContext(Dispatchers.IO) {
                         val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                             ?.use { if (it.moveToFirst()) it.getString(0) else null }
                         val input = app.contentResolver.openInputStream(uri) ?: throw IOException("Arquivo inacessível.")
                         store.save(input.use { readImportedNote(it, name) })
-                    }
+                    }.let { it to indexSaved(it) }
                 }
                 editHistory.clear()
                 historyPage = imported.id
-                state.update { it.copy(canUndo = false, canRedo = false, redoCaret = null, notes = listOf(imported) + it.notes, draft = imported, noteHistory = emptyList(), error = null) }
+                state.update { it.copy(canUndo = false, canRedo = false, redoCaret = null, notes = it.notes.withHeader(header), draft = imported, noteHistory = emptyList(), error = null) }
                 completed("Página importada")
             } catch (error: IOException) {
                 completed("Não foi possível importar. ${error.message.orEmpty()}")
@@ -600,20 +750,23 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    internal fun prepareExport(note: Note?, ready: (String, Boolean, ArchiveResult?) -> Unit, failed: () -> Unit) {
+    internal fun prepareExport(note: NoteHeader?, ready: (String, Boolean, ArchiveResult?) -> Unit, failed: () -> Unit) {
         if (exporting || state.value.busy) return
         exporting = true
         viewModelScope.launch {
             try {
+                var pageName: String? = null
                 val result = writes.withLock {
                     withContext(Dispatchers.IO) {
                         if (note != null) {
-                            writeAtomically(exportFile, Markdown.encode(note).toByteArray(Charsets.UTF_8))
+                            val source = store.read(note.id)
+                            pageName = source.exportName
+                            writeAtomically(exportFile, Markdown.encode(source).toByteArray(Charsets.UTF_8))
                             null
                         } else prepareArchive(exportFile, store, attachments.toPath())
                     }
                 }
-                val name = note?.exportName ?: if (result?.partial == true) "Vibrancy-parcial.zip" else "Vibrancy.zip"
+                val name = pageName ?: if (result?.partial == true) "Vibrancy-parcial.zip" else "Vibrancy.zip"
                 ready(name, note == null, result)
             } catch (_: IOException) {
                 exporting = false

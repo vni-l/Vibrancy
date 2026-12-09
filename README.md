@@ -48,7 +48,7 @@ As novas betas usam o sufixo `.b.N`, como 0.13.9.b.1. Versões estáveis usam tr
 
 Os APKs disponíveis até o momento pertencem ao canal de teste. Consulte [as versões publicadas](https://github.com/vni-l/Vibrancy/releases) para o APK e as correções de cada preview.
 
-A tela de Ajustes mostra o número da versão. O aplicativo mantém o identificador Android usado pelas versões já instaladas. O contador interno `versionCode` aumenta a cada atualização, inclusive ao promover uma beta para oficial. A 0.13.9.b.1 usa o contador 38. Atualizar exige o mesmo identificador, o mesmo certificado e um contador superior ao da versão instalada.
+A tela de Ajustes mostra o número da versão. O aplicativo mantém o identificador Android usado pelas versões já instaladas. O contador interno `versionCode` aumenta a cada atualização, inclusive ao promover uma beta para oficial. A beta local 0.13.9.b.2 usa o contador 39. Atualizar exige o mesmo identificador, o mesmo certificado e um contador superior ao da versão instalada.
 
 A [convenção completa](VERSOES.md) também descreve as pastas locais Beta-teste e Oficial-release.
 
@@ -75,7 +75,7 @@ No modo de leitura, o contador considera letras, espaços e pontuação do corpo
 
 ## Organize e personalize
 
-**Recentes** reúne as páginas pela última alteração. A nota mais recente recebe uma prévia maior, miniaturas de até três fotos e um contador para as demais. Segure uma nota para fixá-la no destaque ou apagá-la com confirmação. As prévias de Recentes são preparadas em segundo plano e reutilizadas em memória por revisão.
+**Recentes** reúne as páginas pela última alteração. A nota mais recente recebe uma prévia maior, miniaturas de até três fotos e um contador para as demais. Segure uma nota para fixá-la no destaque ou apagá-la com confirmação. A beta 0.13.9.b.2 guarda títulos e prévias em um índice SQLite privado e reconstruível. Recentes consulta a primeira página e a nota fixada ao abrir. A biblioteca confere as alterações em segundo plano. O editor abre o Markdown original, e a busca por conteúdo examina o corpo inteiro.
 
 Deslize abaixo da busca para abrir a **Biblioteca**. Crie pastas, expanda uma delas para consultar suas notas e segure uma página para movê-la. O ícone muda para uma pasta aberta enquanto a lista está expandida. Excluir uma pasta devolve suas notas à lista Sem pasta. A busca permite filtrar por título ou conteúdo enquanto o campo está em edição.
 
@@ -122,9 +122,12 @@ O APK de teste fica em `Beta-teste/Vibrancy-<versão>.apk`. Versões oficiais us
 | `EditHistory`, `EditorValue` | Histórico temporário, posição do cursor e sincronização dos campos |
 | `Note`, `NoteCountSnapshot`, `RecentPreviewCache` | Modelo Markdown, contagem incremental do texto visível e reutilização de prévias |
 | `NotesViewModel` | Estado e coordenação das operações locais |
+| `NoteHeader`, `NoteIndex`, `NoteCatalog`, `IndexedPreview` | Cabeçalhos da lista, índice descartável de Recentes, reconciliação e prévias independentes do tema |
 | `NoteStore`, `DraftStore`, `NoteLibrary` | Persistência das notas, recuperação e índice de pastas |
 | `MarkdownTransfer`, `NoteArchive`, `AttachmentMaintenance` | Importação, exportação e limpeza de fotos sem referência |
 
 Os Markdown ficam em `filesDir/notes/<uuid>.md`, com o título no primeiro cabeçalho. As datas ficam em arquivos auxiliares `.<uuid>.created`. Pastas e vínculos da Biblioteca ficam em `filesDir/library.properties`. Fotos usam caminhos relativos em `attachments/`.
 
 Os testes unitários cobrem persistência, conflitos, recuperação, pastas, mapeamento de cursor, formatação e exportação, incluindo páginas acima de 100 mil caracteres. A fluidez do teclado e dos gestos exige avaliação em aparelho.
+
+A arquitetura, a validação de integridade e as medições desta beta estão no [relatório de desempenho da 0.13.9.b.2](docs/desempenho-0.13.9.b.2.md).

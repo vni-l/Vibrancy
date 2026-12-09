@@ -23,10 +23,13 @@ object Markdown {
     fun decode(id: UUID, text: String, updatedAt: Long, revision: String): Note {
         val newline = text.indexOf('\n')
         val heading = text.substring(0, if (newline < 0) text.length else newline).removeSuffix("\r")
+        return Note(id, heading.removePrefix("# "), body(text, newline), updatedAt, revision)
+    }
+
+    internal fun body(text: String, newline: Int = text.indexOf('\n')): String {
         var start = if (newline < 0) text.length else newline + 1
         if (text.startsWith("\r\n", start)) start += 2 else if (text.getOrNull(start) == '\n') start++
-        val body = text.substring(start)
-        return Note(id, heading.removePrefix("# "), body, updatedAt, revision)
+        return text.substring(start)
     }
 }
 

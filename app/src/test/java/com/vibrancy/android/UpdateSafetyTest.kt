@@ -78,6 +78,22 @@ class UpdateSafetyTest {
         assertTrue(Files.exists(unknown))
     }
 
+    @Test fun interruptingMaintenanceToOpenEditorKeepsExpiredCandidates() {
+        Files.createDirectories(photos)
+        val file = Files.write(photos.resolve("$photo.jpg"), byteArrayOf(7))
+        val marker = Files.createFile(photos.resolve(".$photo.jpg.unreferenced"))
+        Files.setLastModifiedTime(marker, FileTime.fromMillis(1))
+        store.save(Note(body = "linha 1\nlinha 2"))
+        var checks = 0
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            maintainAttachments(photos, store, drafts) {
+                if (++checks == 2) throw kotlinx.coroutines.CancellationException()
+            }
+        }
+        assertTrue(Files.exists(file))
+        assertTrue(Files.exists(marker))
+    }
+
     @Test fun archiveReportsPartialAndDeduplicatesSharedImages() {
         val first = store.save(Note(body = reference))
         val raw = "# Título\r\n\r\n![Descrição própria](attachments/$photo.jpg)\r\n"

@@ -11,7 +11,9 @@ private val graceMillis = Duration.ofDays(7).toMillis()
 
 /** Run under the same write lock as imports, while the editor is closed.
  * Mark first, then re-read every document before reclaiming an expired candidate. */
-internal fun maintainAttachments(directory: Path, store: NoteStore, drafts: DraftStore) {
+internal fun maintainAttachments(
+    directory: Path, store: NoteStore, drafts: DraftStore, checkActive: () -> Unit = {},
+) {
     if (!Files.isDirectory(directory, NOFOLLOW_LINKS)) return
     val images = Files.newDirectoryStream(directory, "*.jpg").use { paths ->
         paths.filter { managedJpeg.matches(it.fileName.toString()) && Files.isRegularFile(it, NOFOLLOW_LINKS) }
@@ -19,11 +21,13 @@ internal fun maintainAttachments(directory: Path, store: NoteStore, drafts: Draf
     if (images.isEmpty()) return
     val referenced = mutableSetOf<String>()
     fun collect(text: String) {
+        checkActive()
         for (match in referencedJpeg.findAll(text)) referenced += match.value.lowercase()
     }
     // A read/decoding error aborts the entire scan before any marker or image changes.
     Files.newDirectoryStream(store.directory, "*.md").use { paths ->
         for (path in paths) {
+            checkActive()
             Files.newBufferedReader(path, Charsets.UTF_8).useLines { lines -> lines.forEach(::collect) }
         }
     }
@@ -31,6 +35,7 @@ internal fun maintainAttachments(directory: Path, store: NoteStore, drafts: Draf
 
     val cutoff = System.currentTimeMillis() - graceMillis
     for (image in images) {
+        checkActive()
         val name = image.fileName.toString()
         val marker = directory.resolve(".$name.unreferenced")
         when {

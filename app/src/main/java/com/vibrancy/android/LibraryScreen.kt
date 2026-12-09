@@ -27,15 +27,16 @@ import java.util.UUID
 @Composable
 internal fun LibraryScreen(
     state: NotesState,
-    notes: List<Note>,
+    notes: List<NoteHeader>,
     searching: Boolean,
+    awaitingResults: Boolean,
     listState: LazyListState,
     expandedFolder: String?,
     onFolderExpanded: (String?) -> Unit,
     creatingFolder: Boolean,
     closeCreate: () -> Unit,
     model: NotesViewModel,
-    open: (Note) -> Unit,
+    open: (NoteHeader) -> Unit,
     onMoveRequested: () -> Unit,
 ) {
     val library = state.library
@@ -51,7 +52,7 @@ internal fun LibraryScreen(
         if (searching) sortedFolders.filter { !groups[it.key].isNullOrEmpty() } else sortedFolders
     }
 
-    fun move(note: Note) {
+    fun move(note: NoteHeader) {
         onMoveRequested()
         movingId = note.id.toString()
     }
@@ -67,7 +68,7 @@ internal fun LibraryScreen(
                 TextButton(onClick = { model.reload() }, enabled = !state.busy) { Text("Tentar novamente") }
             }
         }
-        if (!state.busy && notes.isEmpty() && folders.isEmpty()) item {
+        if (!state.busy && !state.indexing && !awaitingResults && notes.isEmpty() && folders.isEmpty()) item {
             Text(
                 if (searching) "Nenhuma página encontrada." else "As notas aparecerão aqui.",
                 Modifier.padding(vertical = 16.dp),
@@ -168,7 +169,7 @@ internal fun LibraryScreen(
     val moving = remember(state.notes, movingId) { state.notes.firstOrNull { it.id.toString() == movingId } }
     if (moving != null) {
         val current = library.folderFor(moving.id)
-        val preview = rememberMarkdownExcerpt(moving.body, 240)
+        val preview = rememberIndexedExcerpt(moving, model)
         AlertDialog(
             onDismissRequest = { if (!state.busy) movingId = null },
             title = { Text("Mover para pasta") },
@@ -260,12 +261,12 @@ private fun MoveDestination(label: String, icon: Int, current: Boolean, enabled:
 
 @Composable
 private fun LibraryNoteRow(
-    note: Note,
+    note: NoteHeader,
     indented: Boolean,
     busy: Boolean,
     canMove: Boolean,
-    open: (Note) -> Unit,
-    move: (Note) -> Unit,
+    open: (NoteHeader) -> Unit,
+    move: (NoteHeader) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val date = rememberNoteDate(note)

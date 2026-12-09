@@ -29,11 +29,7 @@ class NoteStore(val directory: Path) {
             for (path in paths) {
                 try {
                     val id = UUID.fromString(path.fileName.toString().removeSuffix(".md"))
-                    val bytes = Files.readAllBytes(path)
-                    val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-                    val updatedAt = Files.getLastModifiedTime(path).toMillis()
-                    notes += Markdown.decode(id, text, updatedAt, revision(bytes))
-                        .copy(createdAt = readCreationDate(id) ?: updatedAt)
+                    notes += read(id, path)
                 } catch (_: IOException) {
                     unreadable++
                 } catch (_: IllegalArgumentException) {
@@ -42,6 +38,21 @@ class NoteStore(val directory: Path) {
             }
         }
         return NoteListing(notes.sortedWith(compareByDescending<Note> { it.updatedAt }.thenBy { it.id }), unreadable)
+    }
+
+    fun read(id: UUID): Note = read(id, directory.resolve("$id.md"))
+
+    internal fun body(id: UUID): String {
+        val bytes = Files.readAllBytes(directory.resolve("$id.md"))
+        return Markdown.body(Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString())
+    }
+
+    private fun read(id: UUID, path: Path): Note {
+        val bytes = Files.readAllBytes(path)
+        val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+        val updatedAt = Files.getLastModifiedTime(path).toMillis()
+        return Markdown.decode(id, text, updatedAt, revision(bytes))
+            .copy(createdAt = readCreationDate(id) ?: updatedAt)
     }
 
     fun save(note: Note): Note {

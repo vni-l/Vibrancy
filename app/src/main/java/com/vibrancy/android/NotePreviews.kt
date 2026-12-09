@@ -60,7 +60,7 @@ private object ReadingScrollSpec : BringIntoViewSpec {
 internal fun EmbeddedEditor(
     draft: Note,
     redoOffset: Int?,
-    notes: List<Note>,
+    notes: List<NoteHeader>,
     model: NotesViewModel,
     readOnly: Boolean,
     cursorVisible: Boolean,
@@ -319,7 +319,7 @@ internal fun FeaturedTasks(tasks: List<String>) {
 @Composable
 private fun AttachmentCard(
     embed: NoteEmbed,
-    linked: Note?,
+    linked: NoteHeader?,
     model: NotesViewModel,
     enabled: Boolean,
     onViewImage: (NoteEmbed) -> Unit,
@@ -351,7 +351,7 @@ private fun AttachmentCard(
         if (isImage) {
             EmbeddedPhoto(embed, model, actions)
         } else {
-            val excerpt = rememberMarkdownExcerpt(linked?.body.orEmpty(), 240)
+            val excerpt = rememberIndexedExcerpt(linked, model)
             Surface(actions.fillMaxWidth(), shape = shape, color = colors.surfaceContainer) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("NOTA VINCULADA", style = MaterialTheme.typography.labelSmall, color = colors.primary)
@@ -373,12 +373,15 @@ private fun AttachmentCard(
         }
     }
     if (preview && linked != null) {
-        LinkedNotePreview(
-            linked, model,
-            close = { preview = false },
-            open = { preview = false; model.openLinked(linked) },
-            onViewImage = onViewImage,
-        )
+        val full by produceState<Note?>(null, linked) { value = model.readNote(linked.id) }
+        full?.let { source ->
+            LinkedNotePreview(
+                source, model,
+                close = { preview = false },
+                open = { preview = false; model.openLinked(linked) },
+                onViewImage = onViewImage,
+            )
+        }
     }
 }
 

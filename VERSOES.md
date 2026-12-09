@@ -4,7 +4,7 @@
 
 | Canal | Nome apresentado | Próximas versões | Pasta local |
 | --- | --- | --- | --- |
-| Beta de teste | Vibrancy 0.13.9.b.1 | 0.13.9.b.2 e seguintes | Beta-teste |
+| Beta de teste | Vibrancy 0.13.9.b.2 | 0.13.9.b.3 e seguintes | Beta-teste |
 | Oficial estável | Versões com três componentes | 0.13.9, 0.14.0 e seguintes | Oficial-release |
 
 As novas versões beta têm o formato `major.minor.patch.b.N`, e as versões estáveis usam `major.minor.patch`. As betas históricas de três componentes, como 0.12.0 e 0.13.0, conservam sua classificação e permanecem em Beta-teste.
