@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var partialName by rememberSaveable { mutableStateOf<String?>(null) }
             var warning by rememberSaveable { mutableStateOf("") }
-            NoteMeMobileScreen(
+            VibrancyScreen(
                 model = model,
                 choosePhoto = { choosePhoto.launch("image/*") },
                 importPage = { importPage.launch(arrayOf("*/*")) },

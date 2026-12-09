@@ -100,7 +100,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                     lastPhotoScan = android.os.SystemClock.elapsedRealtime()
                 } catch (error: IOException) {
                     // Maintenance is optional. Retry on the next visit to the list.
-                    android.util.Log.w("NoteMe", "Limpeza de anexos adiada.", error)
+                    android.util.Log.w("Vibrancy", "Limpeza de anexos adiada.", error)
                 }
             }
         }
@@ -613,7 +613,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                         } else prepareArchive(exportFile, store, attachments.toPath())
                     }
                 }
-                val name = note?.exportName ?: if (result?.partial == true) "NoteMe-parcial.zip" else "NoteMe-Mobile.zip"
+                val name = note?.exportName ?: if (result?.partial == true) "Vibrancy-parcial.zip" else "Vibrancy.zip"
                 ready(name, note == null, result)
             } catch (_: IOException) {
                 exporting = false

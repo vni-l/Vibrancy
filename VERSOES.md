@@ -37,7 +37,7 @@ Alterar somente o nome do arquivo conserva a versão mostrada pelo Android. Para
 
 ## GitHub
 
-As releases beta usam o identificador Pre-release do GitHub e Preview no título, por exemplo NoteMe 0.13.1 — Preview. A tag acompanha o número, como v0.13.1. As versões históricas 0.12.1 e 0.13.0 também são previews, preservando suas tags e seus arquivos publicados.
+As releases beta usam o identificador Pre-release do GitHub e Preview no título, por exemplo Vibrancy 0.13.9.b.1 — Preview. A tag acompanha o número, como v0.13.9.b.1. As versões históricas 0.12.1 e 0.13.0 também são previews, preservando suas tags e seus arquivos publicados.
 
 Novas versões oficiais usam três componentes, como Vibrancy 0.13.9 e tag v0.13.9. A promoção é feita após aprovação. Os links de download dos previews apontam para a tag correspondente ou para a lista de releases.
 

@@ -2,7 +2,18 @@
 
 Seu espaço pessoal para escrever, organizar ideias e conectar notas no Android. O Vibrancy guarda o conteúdo no aparelho, funciona offline e permite levar seus arquivos em Markdown e ZIP para outros aplicativos.
 
-[Baixar o preview 0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) · [Ver versões e correções](https://github.com/vni-l/Vibrancy/releases)
+[Baixar o preview 0.13.9.b.1](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9.b.1) · [Ver versões e correções](https://github.com/vni-l/Vibrancy/releases)
+
+## Conheça o Vibrancy
+
+<table>
+  <tr>
+    <td align="center"><strong>Recentes</strong><br><img src="docs/imagens/recentes.png" width="300" alt="Tela inicial do Vibrancy com notas recentes, busca e nota em destaque"></td>
+    <td align="center"><strong>Editor</strong><br><img src="docs/imagens/editor.png" width="300" alt="Editor de notas do Vibrancy com teclado aberto"></td>
+  </tr>
+</table>
+
+As imagens mostram dados de exemplo.
 
 ## O que você pode fazer
 
@@ -35,7 +46,7 @@ As novas betas usam o sufixo `.b.N`, como 0.13.9.b.1. Versões estáveis usam tr
 
 Os APKs disponíveis até o momento pertencem ao canal de teste. Consulte [as versões publicadas](https://github.com/vni-l/Vibrancy/releases) para o APK e as correções de cada preview.
 
-A partir da beta 0.13.6, o nome exibido no Android é Vibrancy. A tela de Ajustes mostra o número da versão. O identificador do aplicativo é `com.local.notedesk.android`. O contador interno `versionCode` aumenta a cada atualização, inclusive ao promover uma beta para oficial. A 0.13.8 usa o contador 37. Atualizar exige o mesmo identificador, o mesmo certificado e um contador superior ao da versão instalada.
+A tela de Ajustes mostra o número da versão. O identificador do aplicativo é `com.local.notedesk.android`. O contador interno `versionCode` aumenta a cada atualização, inclusive ao promover uma beta para oficial. A 0.13.9.b.1 usa o contador 38. Atualizar exige o mesmo identificador, o mesmo certificado e um contador superior ao da versão instalada.
 
 A [convenção completa](VERSOES.md) também descreve as pastas locais Beta-teste e Oficial-release.
 
@@ -102,7 +113,7 @@ O APK de teste fica em `Beta-teste/Vibrancy-<versão>.apk`. Versões oficiais us
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `NoteMeMobileScreen`, `LibraryScreen`, `WorkspaceSetup`, `MobileSettings` | Telas, navegação, perfil e personalização |
+| `VibrancyScreen`, `LibraryScreen`, `WorkspaceSetup`, `MobileSettings` | Telas, navegação, perfil e personalização |
 | `MarkdownField`, `EditorTap`, `NotePreviews` | Teclado, seleção, comandos e blocos integrados |
 | `MarkdownEditing`, `MarkdownDisplay`, `MarkdownPresentation` | Inserção e remoção dos estilos, mapeamento do cursor e apresentação |
 | `EditorMarkdownParser`, `NoteEmbeds` | Análise incremental de estilos e identificação dos anexos e tarefas |

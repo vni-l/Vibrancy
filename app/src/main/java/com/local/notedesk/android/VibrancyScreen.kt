@@ -110,7 +110,7 @@ private enum class HomeTip(val title: String, val message: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteMeMobileScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: () -> Unit, export: (Note?) -> Unit) {
+fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: () -> Unit, export: (Note?) -> Unit) {
     val state by model.ui.collectAsStateWithLifecycle()
     val draft = state.draft
     val noteUiState = rememberSaveableStateHolder()
@@ -447,6 +447,7 @@ private fun RecentNotes(
             color = colors.onSurfaceVariant,
         )
     }
+    // Prepare as próximas prévias na direção da rolagem e cancele o trabalho anterior ao mudar de posição.
     LaunchedEffect(list, home.pages, home.featuredId, colors) {
         var previousFirst = 0
         var forward = true

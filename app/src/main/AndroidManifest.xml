@@ -5,7 +5,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="@string/app_name"
         android:icon="@drawable/vibrancy_launcher"
-        android:theme="@style/Theme.NoteMeMobile">
+        android:theme="@style/Theme.Vibrancy">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

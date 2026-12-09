@@ -21,7 +21,7 @@ internal data class RecentPreview(
     val tasks: List<String> = emptyList(),
 )
 
-/** Bounded, in-memory display data. The stored revision identifies the source Markdown. */
+/** Guarda prévias em memória por revisão, tipo de cartão e tema. */
 internal class RecentPreviewCache(private val capacity: Int = 48) {
     data class Key(
         val id: UUID,
@@ -32,7 +32,7 @@ internal class RecentPreviewCache(private val capacity: Int = 48) {
     )
 
     private val previews = LinkedHashMap<Key, RecentPreview>(capacity, 0.75f, true)
-    // Bound lock storage and share work between lookahead and the visible card.
+    // A preparação antecipada e o cartão compartilham o mesmo trabalho para cada nota.
     private val preparationLocks = Array(16) { Mutex() }
 
     suspend fun prepare(note: Note, expanded: Boolean, includeDetails: Boolean, colors: ColorScheme): RecentPreview {
@@ -42,7 +42,7 @@ internal class RecentPreviewCache(private val capacity: Int = 48) {
         val lock = preparationLocks[Math.floorMod(key.id.hashCode(), preparationLocks.size)]
         return lock.withLock {
             get(key) ?: buildRecentPreview(note.body, expanded, includeDetails, colors).also { prepared ->
-                // Avoid retaining pasted tasks that may contain megabytes of text.
+                // Evita manter no cache tarefas excepcionalmente grandes.
                 if (prepared.tasks.all { it.length <= 1024 }) set(key, prepared)
             }
         }
@@ -68,7 +68,7 @@ internal fun rememberRecentPreview(
     val colors = MaterialTheme.colorScheme
     val key = note.revision?.let { RecentPreviewCache.Key(note.id, it, expanded, includeDetails, colors) }
     val unsavedBody = if (key == null) note.body else null
-    // A new revision gets a new state instead of briefly showing the previous content.
+    // Uma revisão nova começa sem prévia, evitando mostrar conteúdo anterior.
     var preview by remember(cache, key, unsavedBody, expanded, includeDetails, colors) {
         mutableStateOf(key?.let { cache[it] })
     }

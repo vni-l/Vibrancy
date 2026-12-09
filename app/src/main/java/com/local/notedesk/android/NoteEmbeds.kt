@@ -122,8 +122,7 @@ internal fun latestPendingTasks(body: String): List<String> {
 }
 
 internal fun noteExcerpt(body: String, limit: Int, completeLastLine: Boolean = false): String {
-    // With no embedded block through the cutoff, the rest of the note cannot affect this excerpt.
-    // Keep the complete cutoff line so its Markdown delimiters can still be interpreted.
+    // Sem blocos no prefixo, conserve a última linha inteira para interpretar a formatação.
     if (completeLastLine && limit > 0 && limit < body.length) {
         val boundary = (limit until limit + minOf(body.length - limit, 1024)).firstOrNull { body[it] == '\n' }
         if (boundary != null) {
@@ -141,7 +140,7 @@ internal fun noteExcerpt(body: String, limit: Int, completeLastLine: Boolean = f
 }
 
 private fun previewExcerptAcrossBlocks(body: String, limit: Int): String = buildString {
-    // Keep real line anchors and allow the lookahead to see the newline just outside the region.
+    // Preserve as âncoras da linha e permita que a expressão veja a quebra fora da região.
     val blocks = editorBlock.toPattern().matcher(body)
         .useAnchoringBounds(false)
         .useTransparentBounds(true)
@@ -158,7 +157,7 @@ private fun previewExcerptAcrossBlocks(body: String, limit: Int): String = build
             if ((first == '!' || first == '[' || first == '-') &&
                 blocks.region(candidate, lineEnd).lookingAt()
             ) break
-            // The multiline regex also recognizes Unicode line separators and CR.
+            // A expressão multilinha também reconhece separadores Unicode e CR.
             do {
                 val char = body[candidate++]
             } while (candidate < lineEnd && char != '\n' && char != '\r' &&
@@ -189,7 +188,7 @@ private fun excerptAcrossSections(body: String, limit: Int, completeLastLine: Bo
         val part = section.text
         val cutoff = minOf(part.end, part.start + (limit - length))
         val end = if (completeLastLine && cutoff < part.end) {
-            // Markdown spans in the editor are line-local. Keep the closing delimiter for parsing.
+            // A formatação é limitada à linha. Inclua o delimitador de fechamento.
             val newline = body.indexOf('\n', cutoff)
             if (newline in cutoff until part.end) newline else part.end
         } else cutoff
