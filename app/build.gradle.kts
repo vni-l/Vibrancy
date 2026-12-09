@@ -12,8 +12,8 @@ android {
         applicationId = "com.local.notedesk.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 37
-        versionName = "0.13.8"
+        versionCode = 38
+        versionName = "0.13.9.b.1"
         resValue("string", "app_version", requireNotNull(versionName))
     }
 
@@ -38,10 +38,13 @@ dependencies {
 }
 
 val updateVersion = requireNotNull(android.defaultConfig.versionName)
-require(updateVersion.matches(Regex("""[0-9]+\.[0-9]+(?:\.[0-9]+)?"""))) {
-    "Use duas partes para versões oficiais ou três para versões de teste."
+val officialVersion = Regex("""[0-9]+\.[0-9]+\.[0-9]+""")
+val betaVersion = Regex("""[0-9]+\.[0-9]+\.[0-9]+\.b\.[1-9][0-9]*""")
+val distributionFolder = when {
+    updateVersion.matches(betaVersion) -> "Beta-teste"
+    updateVersion.matches(officialVersion) -> "Oficial-release"
+    else -> error("Use major.minor.patch para versões oficiais ou major.minor.patch.b.N para betas.")
 }
-val distributionFolder = if (updateVersion.count { it == '.' } == 2) "Beta-teste" else "Estável-oficial"
 
 tasks.register<Copy>("packageUpdate") {
     dependsOn("assembleDebug")

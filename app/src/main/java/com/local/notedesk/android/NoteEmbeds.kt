@@ -133,8 +133,56 @@ internal fun noteExcerpt(body: String, limit: Int, completeLastLine: Boolean = f
             }
         }
     }
-    return excerptAcrossSections(body, limit, completeLastLine)
+    return if (completeLastLine && limit > 0) {
+        previewExcerptAcrossBlocks(body, limit)
+    } else {
+        excerptAcrossSections(body, limit, completeLastLine)
+    }
 }
+
+private fun previewExcerptAcrossBlocks(body: String, limit: Int): String = buildString {
+    // Keep real line anchors and allow the lookahead to see the newline just outside the region.
+    val blocks = editorBlock.toPattern().matcher(body)
+        .useAnchoringBounds(false)
+        .useTransparentBounds(true)
+    var start = 0
+    var lineEnd = -1
+    while (start < body.length) {
+        val cutoff = start + minOf(limit - length, body.length - start)
+        if (cutoff > lineEnd) {
+            lineEnd = body.indexOf('\n', cutoff).takeIf { it >= 0 } ?: body.length
+        }
+        var candidate = start
+        while (candidate < lineEnd) {
+            val first = body[candidate]
+            if ((first == '!' || first == '[' || first == '-') &&
+                blocks.region(candidate, lineEnd).lookingAt()
+            ) break
+            // The multiline regex also recognizes Unicode line separators and CR.
+            do {
+                val char = body[candidate++]
+            } while (candidate < lineEnd && char != '\n' && char != '\r' &&
+                char != '\u0085' && char != '\u2028' && char != '\u2029')
+        }
+        if (candidate == lineEnd) {
+            append(body, start, lineEnd)
+            break
+        }
+
+        val blockStart = blocks.start()
+        val textEnd = if (blockStart > start) blockStart - 1 else blockStart
+        if (cutoff < textEnd) {
+            val newline = body.indexOf('\n', cutoff)
+            append(body, start, if (newline in cutoff until textEnd) newline else textEnd)
+            break
+        }
+        append(body, start, textEnd)
+        if (length >= limit) break
+        if (isNotEmpty() && last() != '\n') append('\n')
+        start = blocks.end()
+        if (body.getOrNull(start) == '\n') start++
+    }
+}.trim()
 
 private fun excerptAcrossSections(body: String, limit: Int, completeLastLine: Boolean): String = buildString {
     for (section in editorSections(body)) {

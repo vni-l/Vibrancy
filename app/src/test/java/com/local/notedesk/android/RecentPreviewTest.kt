@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 import java.util.UUID
+import kotlin.random.Random
 
 class RecentPreviewTest {
     private val colors = lightColorScheme()
@@ -34,6 +35,35 @@ class RecentPreviewTest {
         val expected = renderMarkdownInReadingMode("**$plain**", colors).subSequence(0, 160)
         assertEquals(expected, renderMarkdownExcerpt(source, 160, firstLineOnly = true, colors))
     }
+
+    @Test fun incrementalCutoffMatchesTheFullSectionScan() {
+        val random = Random(1391)
+        val linkedNote = "[Nota vinculada](00000000-0000-0000-0000-000000000002.md)"
+        val lines = listOf(
+            image, linkedNote, "- [ ] pendente", "- [x] concluída", "", " ",
+            "antes do marcador", "**texto** e _emoji 😀_", "<u>formatado</u>",
+            "um marcador malformado ![Imagem](arquivo)", "fim\r", "- [ ] tarefa\r",
+            "texto\u2028- [ ] tarefa após separador Unicode", "x".repeat(1500),
+        )
+        repeat(2000) {
+            val body = List(random.nextInt(1, 25)) { lines.random(random) }.joinToString("\n")
+            val limit = listOf(1, 2, 6, 15, 80, 160, 640).random(random)
+            assertEquals("limite=$limit corpo=${body.take(120)}", fullScanExcerpt(body, limit),
+                noteExcerpt(body, limit, completeLastLine = true))
+        }
+    }
+
+    private fun fullScanExcerpt(body: String, limit: Int): String = buildString {
+        for (section in editorSections(body)) {
+            val part = section.text
+            val cutoff = minOf(part.end, part.start + limit - length)
+            val newline = if (cutoff < part.end) body.indexOf('\n', cutoff) else -1
+            val end = if (newline in cutoff until part.end) newline else part.end
+            append(body, part.start, end)
+            if (length >= limit) break
+            if (section.hasBlock && isNotEmpty() && last() != '\n') append('\n')
+        }
+    }.trim()
 
     @Test fun cacheSeparatesRevisionsAndKeepsMostRecentlyUsedEntry() {
         val cache = RecentPreviewCache(capacity = 2)

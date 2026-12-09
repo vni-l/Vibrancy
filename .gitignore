@@ -7,3 +7,6 @@ local.properties
 *.apk
 *.jks
 *.keystore
+/Beta-teste/
+/Oficial-release/
+/Temporario/

@@ -512,10 +512,12 @@ internal fun FeaturedPhotos(photos: PhotoSummary, model: NotesViewModel) {
     if (photos.thumbnails.isEmpty()) return
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         for (image in photos.thumbnails) key(image.id) {
-            val bitmap = rememberAttachment(image, model, 8)
-            if (bitmap != null) {
+            val bitmap by produceState<Bitmap?>(null, image.id, model) {
+                value = model.featuredThumbnail(image.id)
+            }
+            bitmap?.let { thumbnail ->
                 Surface(Modifier.size(32.dp), shape = RoundedCornerShape(8.dp)) {
-                    Image(remember(bitmap) { bitmap.asImageBitmap() }, contentDescription = null,
+                    Image(remember(thumbnail) { thumbnail.asImageBitmap() }, contentDescription = null,
                         modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
             }

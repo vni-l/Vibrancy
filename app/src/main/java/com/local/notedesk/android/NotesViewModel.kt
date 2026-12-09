@@ -5,6 +5,7 @@ import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.provider.OpenableColumns
+import android.util.LruCache
 import java.nio.file.Files
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -72,6 +73,10 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
     )
     val ui = state.asStateFlow()
     internal val recentPreviews = RecentPreviewCache()
+    private data class ThumbnailKey(val id: UUID, val modifiedAt: Long, val length: Long)
+    private val featuredThumbnails = object : LruCache<ThumbnailKey, Bitmap>(2 * 1024 * 1024) {
+        override fun sizeOf(key: ThumbnailKey, value: Bitmap): Int = value.allocationByteCount
+    }
     val location get() = store.directory.toString()
     // Serializa alterações de notas, checkpoints, biblioteca, importação e manutenção de fotos.
     private val writes = Mutex()
@@ -213,6 +218,16 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
 
     suspend fun attachmentPreview(id: java.util.UUID, sampleSize: Int): Bitmap? = withContext(Dispatchers.IO) {
         BitmapFactory.decodeFile(attachments.resolve("$id.jpg").path, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+    }
+
+    internal suspend fun featuredThumbnail(id: UUID): Bitmap? = withContext(Dispatchers.IO) {
+        val file = attachments.resolve("$id.jpg")
+        val length = file.length()
+        if (length == 0L) return@withContext null
+        val key = ThumbnailKey(id, file.lastModified(), length)
+        featuredThumbnails.get(key)
+            ?: BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 })
+                ?.also { featuredThumbnails.put(key, it) }
     }
 
     fun saveWorkspace(name: String, tone: BackgroundTone) {

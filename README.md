@@ -28,16 +28,16 @@ As notas, fotos e preferências ficam no armazenamento privado do Android. O app
 
 | Canal | Exemplo | Identificação no GitHub |
 | --- | --- | --- |
-| Beta de teste | Vibrancy 0.13.8, 0.13.9 e seguintes | Preview no título e Pre-release |
-| Oficial estável | Vibrancy 0.13, 0.14 e seguintes | Número com dois componentes |
+| Beta de teste | Vibrancy 0.13.9.b.1 e seguintes | Preview no título e Pre-release |
+| Oficial estável | Vibrancy 0.13.9, 0.14.0 e seguintes | Número com três componentes |
 
-O último número de uma versão com três componentes identifica a sequência de testes daquela série. Assim, 0.13.1 e 0.13.2 são betas da série 0.13. A versão oficial aprovada dessa série será 0.13. As versões históricas com final zero, como 0.13.0, também foram classificadas como preview.
+As novas betas usam o sufixo `.b.N`, como 0.13.9.b.1. Versões estáveis usam três componentes, como 0.13.9. As versões históricas 0.13.1, 0.13.2 e 0.13.0 continuam classificadas como previews.
 
 Os APKs disponíveis até o momento pertencem ao canal de teste. Consulte [as versões publicadas](https://github.com/vni-l/Vibrancy/releases) para o APK e as correções de cada preview.
 
 A partir da beta 0.13.6, o nome exibido no Android é Vibrancy. A tela de Ajustes mostra o número da versão. O identificador do aplicativo é `com.local.notedesk.android`. O contador interno `versionCode` aumenta a cada atualização, inclusive ao promover uma beta para oficial. A 0.13.8 usa o contador 37. Atualizar exige o mesmo identificador, o mesmo certificado e um contador superior ao da versão instalada.
 
-A [convenção completa](VERSOES.md) também descreve as pastas locais Beta-teste e Estável-oficial.
+A [convenção completa](VERSOES.md) também descreve as pastas locais Beta-teste e Oficial-release.
 
 ## Um editor que acompanha a escrita
 
@@ -96,7 +96,7 @@ O projeto usa Kotlin, Jetpack Compose e Material 3. Prepare JDK 21, Android SDK 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-O APK de teste fica em `Beta-teste/Vibrancy-<versão>.apk`. Versões oficiais usam a pasta `Estável-oficial`. Consulte [a convenção de versões](VERSOES.md) para a numeração e a organização dos arquivos. No Windows, use `gradlew.bat`. A primeira compilação baixa as dependências. A instalação via ADB requer um aparelho autorizado ou emulador.
+O APK de teste fica em `Beta-teste/Vibrancy-<versão>.apk`. Versões oficiais usam a pasta `Oficial-release`. Consulte [a convenção de versões](VERSOES.md) para a numeração e a organização dos arquivos. No Windows, use `gradlew.bat`. A primeira compilação baixa as dependências. A instalação via ADB requer um aparelho autorizado ou emulador.
 
 ## Estrutura do código
 

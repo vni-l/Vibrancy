@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -446,14 +447,38 @@ private fun RecentNotes(
             color = colors.onSurfaceVariant,
         )
     }
+    LaunchedEffect(list, home.pages, home.featuredId, colors) {
+        var previousFirst = 0
+        var forward = true
+        snapshotFlow {
+            val first = list.firstVisibleItemIndex
+            val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: first
+            first to last
+        }.collectLatest { (first, last) ->
+            if (first != previousFirst) forward = first > previousFirst
+            previousFirst = first
+            val upcoming = if (forward) (last + 1)..(last + 4) else (first - 1) downTo (first - 4)
+            for (index in upcoming) {
+                val note = home.pages.getOrNull(index) ?: continue
+                val featured = note.id == home.featuredId
+                model.recentPreviews.prepare(note, featured, featured, colors)
+            }
+        }
+    }
     LazyColumn(state = list, contentPadding = PaddingValues(top = 12.dp, bottom = 88.dp)) {
         items(home.pages, key = { it.id.toString() }, contentType = { it.id == home.featuredId }) { note ->
             val featured = note.id == home.featuredId
             val pinned = featured && home.pinnedIsFeatured
             val shape = RoundedCornerShape(if (featured) 24.dp else 12.dp)
             Surface(
-                modifier = Modifier.fillMaxWidth().padding(bottom = if (featured) 10.dp else 0.dp)
-                    .clip(shape).combinedClickable(
+                modifier = Modifier.fillMaxWidth().padding(bottom = if (featured) 10.dp else 0.dp),
+                shape = shape,
+                color = if (featured) colors.surfaceContainer else colors.surface,
+            ) {
+                NoteCardContent(
+                    note, model, expanded = featured,
+                    label = if (pinned) "Fixado" else if (featured) "Continue de onde parou" else null,
+                    modifier = Modifier.fillMaxWidth().combinedClickable(
                         enabled = !state.busy,
                         role = Role.Button,
                         onClickLabel = "Abrir nota",
@@ -465,12 +490,6 @@ private fun RecentNotes(
                             spotlightId = note.id.toString()
                         },
                     ),
-                shape = shape,
-                color = if (featured) colors.surfaceContainer else colors.surface,
-            ) {
-                NoteCardContent(
-                    note, model, expanded = featured,
-                    label = if (pinned) "Fixado" else if (featured) "Continue de onde parou" else null,
                 )
             }
             if (!featured) HorizontalDivider(color = colors.onSurface.copy(alpha = 0.08f))
@@ -530,13 +549,14 @@ private fun NoteCardContent(
     model: NotesViewModel,
     expanded: Boolean,
     label: String?,
+    modifier: Modifier = Modifier,
     showDetails: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val date = rememberNoteDate(note)
     val preview = rememberRecentPreview(note, expanded, expanded && showDetails, model.recentPreviews)
     Column(
-        Modifier.padding(horizontal = if (expanded) 20.dp else 8.dp)
+        modifier.padding(horizontal = if (expanded) 20.dp else 8.dp)
             .padding(vertical = if (expanded) 20.dp else 14.dp),
         verticalArrangement = Arrangement.spacedBy(if (expanded) 8.dp else 4.dp),
     ) {
