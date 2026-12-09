@@ -1,4 +1,4 @@
-<img src="docs/imagens/logo-vibrancy.svg" width="96" alt="Logotipo do Vibrancy">
+<img src="https://raw.githubusercontent.com/vni-l/Vibrancy/9d4429d871a69c72b2ca022a4fdd58e42e2725fa/docs/imagens/logo-vibrancy.svg" width="96" alt="Logotipo do Vibrancy">
 
 # Vibrancy.
 
