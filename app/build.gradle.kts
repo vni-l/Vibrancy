@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.local.notedesk.android"
+    namespace = "com.vibrancy.android"
     compileSdk { version = release(37) }
     buildToolsVersion = "36.0.0"
 

@@ -41,6 +41,6 @@ As releases beta usam o identificador Pre-release do GitHub e Preview no título
 
 Novas versões oficiais usam três componentes, como Vibrancy 0.13.9 e tag v0.13.9. A promoção é feita após aprovação. Os links de download dos previews apontam para a tag correspondente ou para a lista de releases.
 
-O identificador Android do aplicativo é com.local.notedesk.android. Esse identificador, o certificado e o versionCode permitem atualizar uma instalação. A classificação Preview no GitHub apresenta o canal ao público.
+O identificador Android existente, o certificado e o versionCode permitem atualizar uma instalação. A classificação Preview no GitHub apresenta o canal ao público.
 
 Evidências transitórias de testes, análises e capturas ficam em `Temporario/`, ignorada pelo Git. As builds ficam em `Beta-teste/` ou `Oficial-release/`.

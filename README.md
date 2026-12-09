@@ -46,7 +46,7 @@ As novas betas usam o sufixo `.b.N`, como 0.13.9.b.1. Versões estáveis usam tr
 
 Os APKs disponíveis até o momento pertencem ao canal de teste. Consulte [as versões publicadas](https://github.com/vni-l/Vibrancy/releases) para o APK e as correções de cada preview.
 
-A tela de Ajustes mostra o número da versão. O identificador do aplicativo é `com.local.notedesk.android`. O contador interno `versionCode` aumenta a cada atualização, inclusive ao promover uma beta para oficial. A 0.13.9.b.1 usa o contador 38. Atualizar exige o mesmo identificador, o mesmo certificado e um contador superior ao da versão instalada.
+A tela de Ajustes mostra o número da versão. O aplicativo mantém o identificador Android usado pelas versões já instaladas. O contador interno `versionCode` aumenta a cada atualização, inclusive ao promover uma beta para oficial. A 0.13.9.b.1 usa o contador 38. Atualizar exige o mesmo identificador, o mesmo certificado e um contador superior ao da versão instalada.
 
 A [convenção completa](VERSOES.md) também descreve as pastas locais Beta-teste e Oficial-release.
 
