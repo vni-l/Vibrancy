@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1311" viewBox="0 0 1200 1311" role="img" aria-labelledby="titulo">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" role="img" aria-labelledby="titulo">
   <title id="titulo">Logotipo floral sem moldura</title>
-  <rect id="fundo" width="1200" height="1311" rx="360" fill="#fff" />
-  <g fill="none" stroke="#080808">
+  <rect id="fundo" width="1200" height="1200" rx="440" fill="#fff" />
+  <g fill="none" stroke="#080808" transform="translate(0 -55.5)">
     <g stroke-width="12">
       <path id="caule" d="M 536 529 C 476 601 393 732 399.7 850 C 404 974 496 1051 642 1040 C 725 1031 813 1008 888 1008 C 933 1008 982 1019 988 1039 C 997 1065 936 1098 858 1098 C 788 1098 708 1071 642 1040         C 533 989 457 914 450.5 820 C 445.8 765 464 716 474.8 680         C 477 672.6 479.4 665.4 481.8 658.3" />
       <path id="petala-superior-esquerda" d="M 574.00 436.18 C 555.16 363.81 509.56 290.64 448.32 261.08 C 417.64 246.80 384.14 240.26 356.14 248.38 C 316.89 258.33 307.00 285.44 317.78 316.74 C 338.26 380.23 421.34 441.25 527.86 470.54" />
