@@ -1,8 +1,6 @@
 <p align="center">
   <img src="https://raw.githubusercontent.com/vni-l/Vibrancy/9d4429d871a69c72b2ca022a4fdd58e42e2725fa/docs/imagens/logo-vibrancy.svg" width="96" alt="Logotipo do Vibrancy">
-</p>
-
-<h1 align="center">Vibrancy</h1>
+</p><h1 align="center"><em>Vibrancy.</em></h1>
 
 Seu espaço pessoal para escrever, organizar ideias e conectar notas no Android. O Vibrancy guarda o conteúdo no aparelho, funciona offline e permite levar seus arquivos em Markdown e ZIP para outros aplicativos.
 
