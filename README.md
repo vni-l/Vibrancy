@@ -7,8 +7,6 @@ Seu espaço pessoal para escrever, organizar ideias e conectar notas no Android.
 
 <p align="center"><a href="https://github.com/vni-l/Vibrancy/releases/latest">Baixar a versão estável</a> · <a href="https://github.com/vni-l/Vibrancy/releases">Ver versões e correções</a></p>
 
-## Conheça o Vibrancy
-
 <div align="center">
   <img src="docs/imagens/recentes-perfil-suave.png" width="300" alt="Tela inicial do Vibrancy com notas recentes, busca e nota em destaque">
   <img src="docs/imagens/editor.png" width="300" alt="Nota aberta no editor do Vibrancy, com texto e tarefas">
