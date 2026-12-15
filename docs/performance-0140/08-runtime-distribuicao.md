@@ -1,5 +1,7 @@
 # Etapa 8 · Runtime, compilação e distribuição
 
+> Registro histórico: as variantes e comandos desta análise descrevem os experimentos de 2026-12-11. O Lab atual é depurável e os canais vigentes estão em [VERSOES.md](../../VERSOES.md).
+
 11 de dezembro de 2026 · Branch `test`, `ad7b56825388e816e11f6abf3f86806e6928c5ba` e alterações locais da beta `0.13.9.b.2`, código 44 · [Protocolo](protocolo.md) · [Arquitetura e prova da Etapa 7](07-integracao-arquitetural.md)
 
 ## Configuração original

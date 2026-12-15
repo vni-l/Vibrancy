@@ -40,6 +40,6 @@ SHA-256 de `Vibrancy-0.13.9.b.3.apk`:
 
 O APK foi gerado antes de uma revisão posterior de legibilidade em `HomeNotes.kt`, `NoteCatalog.kt` e `NoteIndex.kt`; portanto o checkout atual contém alterações de fonte posteriores ao binário. Os mapas e verificações originais ficam no arquivo local `Artefatos-build/0.13.9.b.3/beta/<sha256>/`.
 
-## Canais
+## Canais na época da entrega
 
-**Development** apoia depuração; **Lab** usa o pacote isolado `.lab` para testes iniciais e ADB; **Beta/Preview** é a candidata de distribuição para uso e diagnóstico final; **Oficial** é a versão estável com credenciais de produção. [Comandos, assinatura e política de canais](../VERSOES.md)
+A convenção atual está em [VERSOES.md](../VERSOES.md). À época desta entrega, **Development** apoia depuração; **Lab** usa o pacote isolado `.lab` para testes iniciais e ADB; **Beta/Preview** é a candidata de distribuição para uso e diagnóstico final; **Oficial** é a versão estável com credenciais de produção. [Comandos, assinatura e política de canais](../VERSOES.md)

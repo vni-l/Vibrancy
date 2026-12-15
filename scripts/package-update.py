@@ -65,9 +65,19 @@ def preserve(source, destination, digest):
                 f"Já existe um APK com conteúdo diferente em {destination}. Use uma nova versão.")
 
 
+def channel_for(variant, version, root):
+    patterns = {
+        "beta": r"[0-9]+\.[0-9]+\.[0-9]+-b\.[1-9][0-9]*",
+        "rc": r"[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*",
+        "release": r"[0-9]+\.[0-9]+\.[0-9]+",
+    }
+    require(variant in patterns and re.fullmatch(patterns[variant], version), "A versão não corresponde ao canal.")
+    return root / {"beta": "Beta-teste", "rc": "Beta-teste/Rc-estável", "release": "Oficial-release"}[variant]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("variant", choices=["beta", "release"])
+    parser.add_argument("variant", choices=["beta", "rc", "release"])
     parser.add_argument("version")
     parser.add_argument("code", type=int)
     parser.add_argument("build", type=Path)
@@ -75,11 +85,8 @@ def main():
     parser.add_argument("tools", type=Path)
     args = parser.parse_args()
 
-    beta = args.variant == "beta"
-    version_pattern = r"[0-9]+\.[0-9]+\.[0-9]+"
-    if beta:
-        version_pattern += r"\.b\.[1-9][0-9]*"
-    require(re.fullmatch(version_pattern, args.version), "A versão não corresponde ao canal.")
+    preview = args.variant in ("beta", "rc")
+    channel = channel_for(args.variant, args.version, args.root)
     output = args.build / "outputs"
     apk_dir = output / "apk" / args.variant
     source = apk_dir / f"app-{args.variant}.apk"
@@ -102,7 +109,7 @@ def main():
     signature = run(build_tool(args.tools, "apksigner"), "verify", "--verbose", "--print-certs", source)
     signers = re.findall(r"(?m)^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$", signature)
     require(len(signers) == 1, "O APK precisa ter exatamente um certificado de assinatura.")
-    if beta:
+    if preview:
         require(signers[0] == BETA_CERTIFICATE, "Certificado incompatível com as instalações Beta existentes.")
     else:
         require(signers[0] != BETA_CERTIFICATE and "CN=Android Debug" not in signature,
@@ -134,8 +141,7 @@ def main():
     with source.open("rb") as apk:
         digest = hashlib.file_digest(apk, "sha256").hexdigest()
     filename = f"Vibrancy-{args.version}.apk"
-    channel = args.root / ("Beta-teste" if beta else "Oficial-release")
-    channel.mkdir(exist_ok=True)
+    channel.mkdir(parents=True, exist_ok=True)
     artifact = channel / filename
     if artifact.exists():
         preserve(source, artifact, digest)

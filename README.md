@@ -38,20 +38,16 @@ As notas, fotos e preferências ficam no armazenamento privado do Android. O app
 
 A beta reduz o APK de 9,993 MB para 1,424 MB em relação à 0.13.9.b.2 local, com R8, redução de recursos e Baseline Profile próprio. A série também otimizou prévias e indexação de Recentes. Confira [mudanças, medições, limitações e instalação](docs/release-0.13.9.b.3.md).
 
-## Beta, preview e versão oficial
+## Canais de desenvolvimento e distribuição
 
-| Canal | Exemplo | Identificação no GitHub |
+| Canal | Versão | Uso |
 | --- | --- | --- |
-| Beta de teste | Vibrancy 0.13.9.b.1 e seguintes | Preview no título e Pre-release |
-| Oficial estável | Vibrancy 0.13.9, 0.14.0 e seguintes | Número com três componentes |
+| Lab | Versão em desenvolvimento | Depuração e testes ADB com pacote isolado; APKs em `Lab/`. |
+| Beta | `x.y.z-b.N` | Uso e diagnóstico; APKs em `Beta-teste/`. |
+| Candidata estável | `x.y.z-rc.N` | Validação final; APKs em `Beta-teste/Rc-estável/`. |
+| Estável oficial | `x.y.z` | Distribuição estável; APKs em `Oficial-release/`. |
 
-As novas betas usam o sufixo `.b.N`, como 0.13.9.b.1. Versões estáveis usam três componentes, como 0.13.9. As versões históricas 0.13.1, 0.13.2 e 0.13.0 continuam classificadas como previews.
-
-Os APKs disponíveis até o momento pertencem ao canal de teste. Consulte [as versões publicadas](https://github.com/vni-l/Vibrancy/releases) para o APK e as correções de cada preview.
-
-A tela de Ajustes mostra o número da versão. O aplicativo mantém o identificador Android usado pelas versões já instaladas. O contador interno `versionCode` aumenta a cada atualização, inclusive ao promover uma beta para oficial. A beta 0.13.9.b.3 usa o contador 45, após o 44 da 0.13.9.b.2. Atualizar exige o mesmo identificador, o mesmo certificado e um contador superior ao da versão instalada.
-
-A [convenção completa](VERSOES.md) também descreve as pastas locais Beta-teste e Oficial-release.
+As pastas são locais e ignoradas pelo Git. Versões anteriores, incluindo a preview `0.13.9.b.3`, conservam seus identificadores históricos. Beta e RC usam o pacote oficial com assinatura de desenvolvimento compatível; a chave de produção pode exigir migração para a estável. A atualização também exige um `versionCode` superior. Consulte [versões, assinatura e comandos](VERSOES.md).
 
 ## Um editor que acompanha a escrita
 
@@ -107,11 +103,11 @@ O projeto usa Kotlin, Jetpack Compose e Material 3. Prepare JDK 21, Android SDK 
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-./gradlew :app:assembleLab
-./gradlew :app:packageUpdate
+./gradlew :app:archiveLab
+# Informe uma versão e código novos para packageUpdate; consulte VERSOES.md
 ```
 
-O APK de teste fica em `Beta-teste/Vibrancy-<versão>.apk`. Versões oficiais usam a pasta `Oficial-release`. Consulte [a convenção de versões](VERSOES.md) para a numeração e a organização dos arquivos. No Windows, use `gradlew.bat`. A primeira compilação baixa as dependências. Em aparelho de uso cotidiano, instale via ADB somente o APK Lab, com o identificador isolado `.lab`.
+O Lab fica em `Lab/`; a Beta em `Beta-teste/`; a RC em `Beta-teste/Rc-estável/`; e a estável em `Oficial-release/`. Consulte [a convenção de versões](VERSOES.md) para a numeração e a organização dos arquivos. No Windows, use `gradlew.bat`. A primeira compilação baixa as dependências. Em aparelho de uso cotidiano, instale via ADB somente o APK Lab, com o identificador isolado `.lab`.
 
 ## Estrutura do código
 

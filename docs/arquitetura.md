@@ -1,6 +1,6 @@
 # Arquitetura e estrutura do código do Vibrancy
 
-O aplicativo Android fica no módulo Gradle `:app`. O código Kotlin de produção fica em `app/src/main/java/com/vibrancy/android/`. O namespace do código é `com.vibrancy.android` e o identificador de instalação é `com.local.notedesk.android`. O Lab usa o sufixo `.lab` e tem armazenamento próprio.
+O aplicativo Android fica no módulo Gradle `:app`. O código Kotlin de produção fica em `app/src/main/java/com/vibrancy/android/`. O namespace do código é `com.vibrancy.android` e o identificador de instalação é `com.local.notedesk.android`. O Lab usa o sufixo `.lab`, é depurável e tem armazenamento próprio. O identificador legado de instalação é preservado para compatibilidade com dados e atualizações; a identidade do produto e o namespace do código são Vibrancy.
 
 ## Stack do projeto
 
@@ -12,7 +12,7 @@ O aplicativo Android fica no módulo Gradle `:app`. O código Kotlin de produç�
 | Persistência | Arquivos Markdown UTF-8 e metadados privados. SQLite do Android para o índice reconstruível de Recentes |
 | SDK e build | Android API 37 para compilação e alvo, API 26 mínima, Build Tools 36.0.0, AGP 9.1.1, Gradle Wrapper 9.3.1, JDK 21 e bytecode Java 17 |
 | Verificação | JUnit 4.13.2, Android Lint e roteiro de interface via ADB |
-| Distribuição | D8 em Debug, R8 e redução de recursos nos canais otimizados, Baseline Profile e ProfileInstaller 1.4.0 transitivo. Python 3.11 ou posterior para o empacotamento |
+| Distribuição | D8 em Debug e Lab, R8 e redução de recursos nas variantes Beta, RC e estável, Baseline Profile e ProfileInstaller 1.4.0 transitivo. Python 3.11 ou posterior para o empacotamento |
 
 As versões declaradas estão em [app/build.gradle.kts](../app/build.gradle.kts) e [gradle-wrapper.properties](../gradle/wrapper/gradle-wrapper.properties). Os canais, as chaves e os comandos de build estão em [VERSOES.md](../VERSOES.md).
 
@@ -89,7 +89,7 @@ As versões declaradas estão em [app/build.gradle.kts](../app/build.gradle.kts)
 | --- | --- |
 | `app/src/main/AndroidManifest.xml` e `app/src/main/res/` | Componentes Android, ícones, temas, splash e regras de extração de dados. |
 | `app/src/lab/AndroidManifest.xml` | Configuração de profiling via shell exclusiva das builds Lab. |
-| `app/src/productionProfiles/baseline-prof.txt` | Regras próprias de início, navegação, edição e criação usadas por Beta, Oficial e Lab otimizado. |
+| `app/src/productionProfiles/baseline-prof.txt` | Regras próprias de início, navegação, edição e criação usadas por Beta, RC e Oficial. |
 | `app/src/test/` | Testes locais de persistência, catálogo, concorrência, Markdown, seleção, histórico, rascunho, importação e integridade. |
 | `tests/library_ui.py` | Roteiro ADB para a Biblioteca em um emulador sintético. |
 | `scripts/package-update.py` | Valida identificação, assinatura, otimizações e perfil, arquiva o mapa R8 e entrega o APK na pasta do canal. |

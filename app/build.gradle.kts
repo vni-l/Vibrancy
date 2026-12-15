@@ -3,10 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
 }
 
-val labR8 = providers.gradleProperty("labR8").map(String::toBooleanStrict).orElse(true)
-val labShrink = providers.gradleProperty("labShrink").map(String::toBooleanStrict).orElse(true)
-val labBaselineProfile = providers.gradleProperty("labBaselineProfile").map(String::toBooleanStrict).orElse(true)
-
 val betaKeyStorePath = providers.environmentVariable("VIBRANCY_BETA_KEYSTORE").orNull
 val officialInputs = listOf(
     "VIBRANCY_OFFICIAL_KEYSTORE",
@@ -26,8 +22,8 @@ android {
         applicationId = "com.local.notedesk.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 45
-        versionName = "0.13.9.b.3"
+        versionCode = providers.gradleProperty("vibrancyVersionCode").map(String::toInt).orElse(45).get()
+        versionName = providers.gradleProperty("vibrancyVersion").orElse("0.13.9.b.3").get()
         resValue("string", "app_version", requireNotNull(versionName))
     }
 
@@ -65,13 +61,17 @@ android {
             matchingFallbacks += "release"
         }
 
-        create("lab") {
+        create("rc") {
             initWith(release)
-            applicationIdSuffix = ".lab"
-            isMinifyEnabled = labR8.get()
-            isShrinkResources = isMinifyEnabled && labShrink.get()
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("localBeta")
             matchingFallbacks += "release"
+        }
+
+        create("lab") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".lab"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
         }
     }
 
@@ -87,8 +87,7 @@ android {
 
 androidComponents {
     onVariants(selector().all()) { variant ->
-        val optimizedLab = variant.buildType == "lab" && labR8.get() && labBaselineProfile.get()
-        if (variant.buildType in setOf("beta", "release") || optimizedLab) {
+        if (variant.buildType in setOf("beta", "rc", "release")) {
             requireNotNull(variant.sources.baselineProfiles).addStaticSourceDirectory("src/productionProfiles")
         }
     }
@@ -106,19 +105,22 @@ dependencies {
 
 val updateVersion = requireNotNull(android.defaultConfig.versionName)
 val officialVersion = Regex("""[0-9]+\.[0-9]+\.[0-9]+""")
-val betaVersion = Regex("""[0-9]+\.[0-9]+\.[0-9]+\.b\.[1-9][0-9]*""")
-val isBetaVersion = updateVersion.matches(betaVersion)
-check(isBetaVersion || updateVersion.matches(officialVersion)) {
-    "Use major.minor.patch para versões oficiais ou major.minor.patch.b.N para betas."
+val betaVersion = Regex("""[0-9]+\.[0-9]+\.[0-9]+-b\.[1-9][0-9]*""")
+val rcVersion = Regex("""[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*""")
+val channelVariant = when {
+    updateVersion.matches(betaVersion) -> "beta"
+    updateVersion.matches(rcVersion) -> "rc"
+    updateVersion.matches(officialVersion) -> "release"
+    else -> null
 }
-val channelVariant = if (isBetaVersion) "beta" else "release"
-val channelTaskSuffix = if (isBetaVersion) "Beta" else "Release"
+val channelTaskSuffix = channelVariant?.replaceFirstChar { it.uppercase() }
 val missingOfficialSigning = "Assinatura Oficial indisponível. Configure VIBRANCY_OFFICIAL_KEYSTORE, " +
     "VIBRANCY_OFFICIAL_STORE_PASSWORD, VIBRANCY_OFFICIAL_KEY_ALIAS e VIBRANCY_OFFICIAL_KEY_PASSWORD."
 val signingProblem = when {
-    isBetaVersion && android.signingConfigs.findByName("localBeta") == null ->
+    channelVariant in setOf("beta", "rc") && android.signingConfigs.findByName("localBeta") == null ->
         "Keystore da Beta ausente. Aponte VIBRANCY_BETA_KEYSTORE para a chave usada na Beta anterior."
-    !isBetaVersion && !officialSigningAvailable -> missingOfficialSigning
+    channelVariant == "release" && !officialSigningAvailable -> missingOfficialSigning
+    channelVariant == null -> "Use x.y.z-b.N, x.y.z-rc.N ou x.y.z para novas distribuições."
     else -> null
 }
 
@@ -135,13 +137,13 @@ tasks.register<Exec>("packageUpdate") {
     )
     val root = rootProject.layout.projectDirectory
     commandLine(
-        python.get(), root.file("scripts/package-update.py").asFile, channelVariant, updateVersion,
+        python.get(), root.file("scripts/package-update.py").asFile, channelVariant.orEmpty(), updateVersion,
         requireNotNull(android.defaultConfig.versionCode).toString(), layout.buildDirectory.get().asFile,
         root.asFile, buildTools,
     )
     doFirst {
         signingProblem?.let { error(it) }
-        val buildType = android.buildTypes.getByName(channelVariant)
+        val buildType = android.buildTypes.getByName(requireNotNull(channelVariant))
         check(!buildType.isDebuggable && buildType.isMinifyEnabled && buildType.isShrinkResources) {
             "A variante de distribuição precisa estar otimizada e com depuração desativada."
         }
@@ -151,11 +153,26 @@ tasks.register<Exec>("packageUpdate") {
 tasks.register("bundleOfficial") {
     group = "distribution"
     description = "Gera o AAB assinado para uma versão Oficial."
-    if (officialSigningAvailable && !isBetaVersion) {
+    if (officialSigningAvailable && channelVariant == "release") {
         dependsOn("bundleRelease")
     }
     doLast {
         check(officialSigningAvailable) { missingOfficialSigning }
-        check(!isBetaVersion) { "Defina uma versão Oficial antes de gerar um AAB distribuível." }
+        check(channelVariant == "release") { "Defina uma versão Oficial antes de gerar um AAB distribuível." }
     }
+}
+
+// Arquiva cada Lab pelo hash para preservar rodadas distintas da mesma versão.
+val archiveLab = tasks.register<Exec>("archiveLab") {
+    group = "distribution"
+    description = "Verifica e arquiva o APK Lab depurável em Lab/."
+    dependsOn("assembleLab")
+    val sdk = androidComponents.sdkComponents.sdkDirectory.get().asFile
+    val python = providers.environmentVariable("VIBRANCY_PYTHON").orElse(
+        if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3",
+    )
+    val root = rootProject.layout.projectDirectory
+    commandLine(python.get(), root.file("scripts/package-lab.py").asFile,
+        updateVersion, requireNotNull(android.defaultConfig.versionCode).toString(),
+        layout.buildDirectory.get().asFile, root.asFile, sdk.resolve("build-tools/${android.buildToolsVersion}"))
 }
