@@ -1,4 +1,5 @@
-<p align="center"><img src="https://raw.githubusercontent.com/vni-l/Vibrancy/9d4429d871a69c72b2ca022a4fdd58e42e2725fa/docs/imagens/logo-vibrancy.svg" width="96" alt="Logotipo do Vibrancy"></p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/vni-l/Vibrancy/9d4429d871a69c72b2ca022a4fdd58e42e2725fa/docs/imagens/logo-vibrancy.svg" width="96" alt="Logotipo do Vibrancy"></p>
 
 <h1 align="center"><em>Vibrancy.</em></h1>
 
@@ -6,7 +7,10 @@ Seu espaço pessoal para escrever, organizar ideias e conectar notas no Android.
 
 <p align="center"><a href="https://github.com/vni-l/Vibrancy/releases">Ver versões e downloads</a></p>
 
-<p align="center"><img src="docs/imagens/recentes-perfil-suave.png" width="300" alt="Tela inicial do Vibrancy com notas recentes, busca e nota em destaque"> <img src="docs/imagens/editor.png" width="300" alt="Nota aberta no editor do Vibrancy, com texto e tarefas"></p>
+<div align="center">
+  <img src="docs/imagens/recentes-perfil-suave.png" width="300" alt="Tela inicial do Vibrancy com notas recentes, busca e nota em destaque">
+  <img src="docs/imagens/editor.png" width="300" alt="Nota aberta no editor do Vibrancy, com texto e tarefas">
+</div>
 
 As imagens mostram dados de exemplo.
 
