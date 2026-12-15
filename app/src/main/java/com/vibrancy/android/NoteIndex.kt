@@ -22,7 +22,9 @@ internal fun NoteStore.stamp(id: UUID): FileStamp {
     val attributes = Files.readAttributes(directory.resolve("$id.md"), BasicFileAttributes::class.java)
     val date = try {
         Files.getLastModifiedTime(directory.resolve(".$id.created")).to(TimeUnit.NANOSECONDS)
-    } catch (_: NoSuchFileException) { null }
+    } catch (_: NoSuchFileException) {
+        null
+    }
     return FileStamp(attributes.size(), attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS), date)
 }
 
@@ -48,40 +50,64 @@ internal class NoteIndex(context: Context) : SQLiteOpenHelper(
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
         onUpgrade(db, oldVersion, newVersion)
 
-    private val columns = "id,title,updated,created,revision,size,modified,dateModified"
-    private fun Cursor.row(): IndexRow {
-        val id = UUID.fromString(getString(0))
-        val header = NoteHeader(id, getString(1), getLong(2), if (isNull(3)) null else getLong(3), getString(4))
-        return IndexRow(header, FileStamp(getLong(5), getLong(6), if (isNull(7)) null else getLong(7)))
+    private val headerAndStampColumns = "id,title,updated,created,revision,size,modified,dateModified"
+
+    // Column positions match headerAndStampColumns in each query that calls this function.
+    private fun Cursor.readIndexRow(): IndexRow {
+        val header = NoteHeader(
+            id = UUID.fromString(getString(0)),
+            title = getString(1),
+            updatedAt = getLong(2),
+            createdAt = if (isNull(3)) null else getLong(3),
+            revision = getString(4),
+        )
+        val stamp = FileStamp(
+            size = getLong(5),
+            modified = getLong(6),
+            dateModified = if (isNull(7)) null else getLong(7),
+        )
+        return IndexRow(header, stamp)
     }
 
     fun firstPage(pin: UUID?): List<IndexRow> = cached(emptyList()) {
         val first = buildList {
-            readableDatabase.rawQuery("SELECT $columns FROM notes ORDER BY updated DESC,high,low LIMIT $homePageSize", null)
-                .use { while (it.moveToNext()) add(it.row()) }
+            val query = "SELECT $headerAndStampColumns FROM notes ORDER BY updated DESC,high,low LIMIT $homePageSize"
+            readableDatabase.rawQuery(query, null).use { cursor ->
+                while (cursor.moveToNext()) add(cursor.readIndexRow())
+            }
         }
-        if (pin == null || first.any { it.header.id == pin }) first else {
-            val pinned = readableDatabase.rawQuery("SELECT $columns FROM notes WHERE id=?", arrayOf(pin.toString()))
-                .use { if (it.moveToFirst()) it.row() else null }
+        if (pin == null || first.any { it.header.id == pin }) {
+            first
+        } else {
+            val query = "SELECT $headerAndStampColumns FROM notes WHERE id=?"
+            val pinned = readableDatabase.rawQuery(query, arrayOf(pin.toString())).use { cursor ->
+                if (cursor.moveToFirst()) cursor.readIndexRow() else null
+            }
             first + listOfNotNull(pinned)
         }
     }
 
     fun pageAfter(last: NoteHeader): List<IndexRow> = cached(emptyList()) {
-        val sql = """SELECT $columns FROM notes WHERE updated <= ?
+        val sql = """SELECT $headerAndStampColumns FROM notes WHERE updated <= ?
             AND (updated < ? OR (high,low) > (?,?))
             ORDER BY updated DESC,high,low LIMIT $homePageSize"""
         val time = last.updatedAt.toString()
         val args = arrayOf(time, time, last.id.mostSignificantBits.toString(), last.id.leastSignificantBits.toString())
         buildList {
-            readableDatabase.rawQuery(sql, args).use { while (it.moveToNext()) add(it.row()) }
+            readableDatabase.rawQuery(sql, args).use { cursor ->
+                while (cursor.moveToNext()) add(cursor.readIndexRow())
+            }
         }
     }
 
     override fun catalog(): Map<UUID, IndexRow> = cached(emptyMap()) {
         buildMap {
-            readableDatabase.rawQuery("SELECT $columns FROM notes", null).use {
-                while (it.moveToNext()) { val row = it.row(); put(row.header.id, row) }
+            val query = "SELECT $headerAndStampColumns FROM notes"
+            readableDatabase.rawQuery(query, null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val entry = cursor.readIndexRow()
+                    put(entry.header.id, entry)
+                }
             }
         }
     }

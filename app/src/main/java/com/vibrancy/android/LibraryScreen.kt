@@ -1,5 +1,7 @@
 package com.vibrancy.android
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,7 +15,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -22,7 +26,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.UUID
+import kotlin.math.roundToInt
 
 @Composable
 internal fun LibraryScreen(
@@ -37,7 +41,7 @@ internal fun LibraryScreen(
     closeCreate: () -> Unit,
     model: NotesViewModel,
     open: (NoteHeader) -> Unit,
-    onMoveRequested: () -> Unit,
+    onActionsRequested: () -> Unit,
 ) {
     val library = state.library
     val groups = remember(notes, library) { notes.groupBy { library.folderFor(it.id) } }
@@ -46,14 +50,23 @@ internal fun LibraryScreen(
     }
     val colors = MaterialTheme.colorScheme
     var movingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var folderActionsId by rememberSaveable { mutableStateOf<String?>(null) }
     var removingFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    var openingFolder by remember { mutableStateOf<String?>(null) }
+    val folderReveal = remember(expandedFolder) {
+        Animatable(if (expandedFolder != null && expandedFolder == openingFolder) 0f else 1f)
+    }
+    LaunchedEffect(folderReveal) {
+        if (folderReveal.value < 1f) folderReveal.animateTo(1f, tween(durationMillis = 240))
+    }
     val unfiled = groups[null].orEmpty()
     val folders = remember(sortedFolders, groups, searching) {
         if (searching) sortedFolders.filter { !groups[it.key].isNullOrEmpty() } else sortedFolders
     }
 
-    fun move(note: NoteHeader) {
-        onMoveRequested()
+    fun showNoteActions(note: NoteHeader) {
+        onActionsRequested()
         movingId = note.id.toString()
     }
 
@@ -87,9 +100,12 @@ internal fun LibraryScreen(
                             enabled = !state.busy,
                             role = Role.Button,
                             onClickLabel = if (expanded) "Recolher pasta" else "Expandir pasta",
-                            onClick = { onFolderExpanded(if (expanded) null else key) },
-                            onLongClickLabel = "Excluir pasta",
-                            onLongClick = { removingFolder = key; onMoveRequested() },
+                            onClick = {
+                                openingFolder = if (expanded) null else key
+                                onFolderExpanded(openingFolder)
+                            },
+                            onLongClickLabel = "Ações da pasta",
+                            onLongClick = { folderActionsId = key; onActionsRequested() },
                         ),
                     color = colors.surfaceContainer,
                     shape = RoundedCornerShape(15.dp),
@@ -120,11 +136,13 @@ internal fun LibraryScreen(
             if (expanded) {
                 val contents = groups[id].orEmpty()
                 if (contents.isEmpty()) item(key = "empty:$key") {
-                    Text("Nenhuma nota nesta pasta.", Modifier.padding(start = 24.dp, top = 6.dp, bottom = 10.dp),
+                    Text("Nenhuma nota nesta pasta.", Modifier.revealFolderRow { folderReveal.value }
+                        .padding(start = 24.dp, top = 6.dp, bottom = 10.dp),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
                 items(contents, key = { it.id.toString() }, contentType = { "note" }) { note ->
-                    LibraryNoteRow(note, indented = true, state.busy, state.libraryReadable, open, ::move)
+                    LibraryNoteRow(note, indented = true, state.busy, state.libraryReadable, open, ::showNoteActions,
+                        modifier = Modifier.revealFolderRow { folderReveal.value })
                 }
             }
         }
@@ -134,7 +152,7 @@ internal fun LibraryScreen(
                     style = MaterialTheme.typography.labelMedium, color = colors.primary)
             }
             items(unfiled, key = { it.id.toString() }, contentType = { "note" }) { note ->
-                LibraryNoteRow(note, indented = false, state.busy, state.libraryReadable, open, ::move)
+                LibraryNoteRow(note, indented = false, state.busy, state.libraryReadable, open, ::showNoteActions)
             }
         }
     }
@@ -202,8 +220,41 @@ internal fun LibraryScreen(
                 }
             },
             confirmButton = {
+                TextButton(
+                    enabled = !state.busy,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                    onClick = { deletingId = movingId; movingId = null },
+                ) { Text("Apagar nota") }
+            },
+            dismissButton = {
                 TextButton(enabled = !state.busy, onClick = { movingId = null }) { Text("Cancelar") }
             },
+        )
+    }
+
+    val noteToDelete = deletingId?.let { id -> state.notes.firstOrNull { it.id.toString() == id } }
+    if (noteToDelete != null) {
+        DeleteNoteDialog(
+            note = noteToDelete,
+            busy = state.busy,
+            onDismiss = { deletingId = null },
+            onConfirm = { model.deleteNote(noteToDelete); deletingId = null },
+        )
+    }
+
+    val folderWithActions = sortedFolders.firstOrNull { it.key.toString() == folderActionsId }
+    if (folderWithActions != null) {
+        AlertDialog(
+            onDismissRequest = { folderActionsId = null },
+            title = { Text(folderWithActions.value) },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.busy,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                    onClick = { removingFolder = folderActionsId; folderActionsId = null },
+                ) { Text("Excluir pasta") }
+            },
+            dismissButton = { TextButton(onClick = { folderActionsId = null }) { Text("Cancelar") } },
         )
     }
 
@@ -239,6 +290,13 @@ internal fun LibraryScreen(
     }
 }
 
+private fun Modifier.revealFolderRow(progress: () -> Float): Modifier = clipToBounds().layout { measurable, constraints ->
+    val row = measurable.measure(constraints)
+    // A positive initial height keeps the lazy list from measuring every note on the first frame.
+    val height = (row.height * (0.25f + 0.75f * progress())).roundToInt()
+    layout(row.width, height) { row.placeRelative(0, height - row.height) }
+}
+
 @Composable
 private fun MoveDestination(label: String, icon: Int, current: Boolean, enabled: Boolean, move: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -264,22 +322,23 @@ private fun LibraryNoteRow(
     note: NoteHeader,
     indented: Boolean,
     busy: Boolean,
-    canMove: Boolean,
+    canShowActions: Boolean,
     open: (NoteHeader) -> Unit,
-    move: (NoteHeader) -> Unit,
+    showActions: (NoteHeader) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val date = rememberNoteDate(note)
     Row(
-        Modifier.fillMaxWidth().padding(start = if (indented) 20.dp else 0.dp)
+        modifier.fillMaxWidth().padding(start = if (indented) 20.dp else 0.dp)
             .clip(RoundedCornerShape(12.dp))
             .combinedClickable(
                 enabled = !busy,
                 role = Role.Button,
                 onClickLabel = "Abrir nota",
                 onClick = { open(note) },
-                onLongClickLabel = if (canMove) "Mover para pasta" else null,
-                onLongClick = if (canMove) ({ move(note) }) else null,
+                onLongClickLabel = if (canShowActions) "Ações da nota" else null,
+                onLongClick = if (canShowActions) ({ showActions(note) }) else null,
             )
             .heightIn(min = 46.dp).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

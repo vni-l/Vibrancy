@@ -1,0 +1,4 @@
+<!-- Compensate for the system splash viewport to keep the flower close to the launcher default size. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/vibrancy_launcher"
+    android:inset="31.3%" />

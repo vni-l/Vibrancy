@@ -1,19 +1,12 @@
-<img src="docs/imagens/logo-vibrancy.svg" width="96" alt="Logotipo do Vibrancy">
+<p align="center"><img src="https://raw.githubusercontent.com/vni-l/Vibrancy/9d4429d871a69c72b2ca022a4fdd58e42e2725fa/docs/imagens/logo-vibrancy.svg" width="96" alt="Logotipo do Vibrancy"></p>
 
-# Vibrancy.
+<h1 align="center"><em>Vibrancy.</em></h1>
 
 Seu espaço pessoal para escrever, organizar ideias e conectar notas no Android. O Vibrancy guarda o conteúdo no aparelho, funciona offline e permite levar seus arquivos em Markdown e ZIP para outros aplicativos.
 
-[Baixar a versão estável](https://github.com/vni-l/Vibrancy/releases/latest) · [Ver versões e correções](https://github.com/vni-l/Vibrancy/releases)
+<p align="center"><a href="https://github.com/vni-l/Vibrancy/releases">Ver versões e downloads</a></p>
 
-## Conheça o Vibrancy
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/imagens/recentes-perfil-suave.png" width="300" alt="Tela inicial do Vibrancy com notas recentes, busca e nota em destaque"></td>
-    <td align="center"><img src="docs/imagens/editor.png" width="300" alt="Nota aberta no editor do Vibrancy, com texto e tarefas"></td>
-  </tr>
-</table>
+<p align="center"><img src="docs/imagens/recentes-perfil-suave.png" width="300" alt="Tela inicial do Vibrancy com notas recentes, busca e nota em destaque"> <img src="docs/imagens/editor.png" width="300" alt="Nota aberta no editor do Vibrancy, com texto e tarefas"></p>
 
 As imagens mostram dados de exemplo.
 
@@ -37,6 +30,10 @@ As imagens mostram dados de exemplo.
 
 As notas, fotos e preferências ficam no armazenamento privado do Android. O app funciona sem conta, e o backup automático do Android está desativado. Use a exportação para guardar uma cópia independente.
 
+## Destaque da 0.13.9.b.3
+
+A beta reduz o APK de 9,993 MB para 1,424 MB em relação à 0.13.9.b.2 local, com R8, redução de recursos e Baseline Profile próprio. A série também otimizou prévias e indexação de Recentes. Confira [mudanças, medições, limitações e instalação](docs/release-0.13.9.b.3.md).
+
 ## Beta, preview e versão oficial
 
 | Canal | Exemplo | Identificação no GitHub |
@@ -48,7 +45,7 @@ As novas betas usam o sufixo `.b.N`, como 0.13.9.b.1. Versões estáveis usam tr
 
 Os APKs disponíveis até o momento pertencem ao canal de teste. Consulte [as versões publicadas](https://github.com/vni-l/Vibrancy/releases) para o APK e as correções de cada preview.
 
-A tela de Ajustes mostra o número da versão. O aplicativo mantém o identificador Android usado pelas versões já instaladas. O contador interno `versionCode` aumenta a cada atualização, inclusive ao promover uma beta para oficial. A beta local 0.13.9.b.2 usa o contador 39. Atualizar exige o mesmo identificador, o mesmo certificado e um contador superior ao da versão instalada.
+A tela de Ajustes mostra o número da versão. O aplicativo mantém o identificador Android usado pelas versões já instaladas. O contador interno `versionCode` aumenta a cada atualização, inclusive ao promover uma beta para oficial. A beta 0.13.9.b.3 usa o contador 45, após o 44 da 0.13.9.b.2. Atualizar exige o mesmo identificador, o mesmo certificado e um contador superior ao da versão instalada.
 
 A [convenção completa](VERSOES.md) também descreve as pastas locais Beta-teste e Oficial-release.
 
@@ -96,7 +93,7 @@ A organização da Biblioteca e as datas locais de criação ficam no dispositiv
 
 ## Instalar
 
-Baixe o APK na página de releases e abra-o no Android. O app requer **Android 8.0 ou posterior**. As builds disponíveis são de depuração, assinadas com a chave de desenvolvimento usada nas atualizações anteriores.
+Baixe o APK na página de releases e abra-o no Android. O app requer **Android 8.0 ou posterior**. A beta 0.13.9.b.3 usa um APK não depurável e otimizado, com o certificado temporário usado nas betas anteriores. As versões históricas distribuídas como Debug conservam seus APKs originais.
 
 Atualizar uma instalação exige o mesmo pacote e certificado. Exporte as notas antes de desinstalar, pois o Android remove os arquivos privados do aplicativo.
 
@@ -105,29 +102,23 @@ Atualizar uma instalação exige o mesmo pacote e certificado. Exporte as notas 
 O projeto usa Kotlin, Jetpack Compose e Material 3. Prepare JDK 21, Android SDK Platform 37 e Build-Tools 36.0.0. Configure `JAVA_HOME` e `ANDROID_HOME`. O Gradle Wrapper 9.3.1 e o Android Gradle Plugin 9.1.1 estão definidos no projeto.
 
 ```sh
-./gradlew testDebugUnitTest lintDebug packageUpdate
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+./gradlew :app:assembleLab
+./gradlew :app:packageUpdate
 ```
 
-O APK de teste fica em `Beta-teste/Vibrancy-<versão>.apk`. Versões oficiais usam a pasta `Oficial-release`. Consulte [a convenção de versões](VERSOES.md) para a numeração e a organização dos arquivos. No Windows, use `gradlew.bat`. A primeira compilação baixa as dependências. A instalação via ADB requer um aparelho autorizado ou emulador.
+O APK de teste fica em `Beta-teste/Vibrancy-<versão>.apk`. Versões oficiais usam a pasta `Oficial-release`. Consulte [a convenção de versões](VERSOES.md) para a numeração e a organização dos arquivos. No Windows, use `gradlew.bat`. A primeira compilação baixa as dependências. Em aparelho de uso cotidiano, instale via ADB somente o APK Lab, com o identificador isolado `.lab`.
 
 ## Estrutura do código
 
-| Componente | Responsabilidade |
-| --- | --- |
-| `VibrancyScreen`, `LibraryScreen`, `WorkspaceSetup`, `MobileSettings` | Telas, navegação, perfil e personalização |
-| `MarkdownField`, `EditorTap`, `NotePreviews` | Teclado, seleção, comandos e blocos integrados |
-| `MarkdownEditing`, `MarkdownDisplay`, `MarkdownPresentation` | Inserção e remoção dos estilos, mapeamento do cursor e apresentação |
-| `EditorMarkdownParser`, `NoteEmbeds` | Análise incremental de estilos e identificação dos anexos e tarefas |
-| `EditHistory`, `EditorValue` | Histórico temporário, posição do cursor e sincronização dos campos |
-| `Note`, `NoteCountSnapshot`, `RecentPreviewCache` | Modelo Markdown, contagem incremental do texto visível e reutilização de prévias |
-| `NotesViewModel` | Estado e coordenação das operações locais |
-| `NoteHeader`, `NoteIndex`, `NoteCatalog`, `IndexedPreview` | Cabeçalhos da lista, índice descartável de Recentes, reconciliação e prévias independentes do tema |
-| `NoteStore`, `DraftStore`, `NoteLibrary` | Persistência das notas, recuperação e índice de pastas |
-| `MarkdownTransfer`, `NoteArchive`, `AttachmentMaintenance` | Importação, exportação e limpeza de fotos sem referência |
+| Área | Componentes de entrada | O que fazem |
+| --- | --- | --- |
+| Interface e estado | `MainActivity`, `VibrancyScreen`, `NotesViewModel` | Integram o Android, apresentam as telas e coordenam as operações locais. |
+| Recentes e Biblioteca | `HomeNotes`, `LibraryScreen`, `NoteCatalog`, `NoteIndex`, `RecentPreviewCache` | Selecionam o destaque, exibem pastas, mantêm o índice e preparam páginas e prévias. |
+| Editor | `NotePreviews`, `MarkdownField`, `MarkdownInput`, `EditorMarkdownParser`, `MarkdownDisplay` | Compõem o editor, tratam entrada e seleção e projetam os estilos sobre o Markdown. |
+| Histórico e contagem | `EditHistory`, `EditorValue`, `NoteCountSnapshot` | Restauram ações e cursor e reaproveitam a contagem do texto visível. |
+| Dados locais | `NoteStore`, `DraftStore`, `NoteLibrary` | Guardam notas Markdown, checkpoint do editor e organização da Biblioteca. |
+| Importação, exportação e imagens | `MarkdownTransfer`, `NoteArchive`, `AttachmentMaintenance`, `WorkspacePhoto` | Leem arquivos selecionados, montam o ZIP, tratam anexos e guardam a foto do perfil. |
+| Build e entrega | `app/build.gradle.kts`, `scripts/package-update.py`, `app/src/productionProfiles/` | Configuram variantes, validam os APKs e mantêm o perfil de execução otimizado. |
 
-Os Markdown ficam em `filesDir/notes/<uuid>.md`, com o título no primeiro cabeçalho. As datas ficam em arquivos auxiliares `.<uuid>.created`. Pastas e vínculos da Biblioteca ficam em `filesDir/library.properties`. Fotos usam caminhos relativos em `attachments/`.
-
-Os testes unitários cobrem persistência, conflitos, recuperação, pastas, mapeamento de cursor, formatação e exportação, incluindo páginas acima de 100 mil caracteres. A fluidez do teclado e dos gestos exige avaliação em aparelho.
-
-A arquitetura, a validação de integridade e as medições desta beta estão no [relatório de desempenho da 0.13.9.b.2](docs/desempenho-0.13.9.b.2.md).
+O código de produção está em `app/src/main/java/com/vibrancy/android/` e os testes em `app/src/test/`. O [mapa completo da arquitetura](docs/arquitetura.md) explica cada arquivo, o fluxo de abertura e salvamento, a localização dos dados e a stack. O [relatório da 0.13.9.b.3](docs/performance-0140/08-runtime-distribuicao.md) documenta a entrega e as medições em aparelho.

@@ -411,7 +411,7 @@ private fun ColumnScope.NoteHome(
                 state, results.orEmpty(), query.isNotBlank(), results == null, libraryList, expandedFolder,
                 onFolderExpanded = { expandedFolder = it }, creatingFolder = creatingFolder,
                 closeCreate = closeCreate, model = model, open = open,
-                onMoveRequested = { focus.clearFocus(); keyboard?.hide() },
+                onActionsRequested = { focus.clearFocus(); keyboard?.hide() },
             )
         }
     }
@@ -546,20 +546,30 @@ private fun RecentNotes(
         }
     }
     if (toDelete != null) {
-        AlertDialog(
-            onDismissRequest = { deleteId = null },
-            title = { Text("Apagar nota?") },
-            text = { Text("“${toDelete.displayTitle}” será apagada deste dispositivo. Essa ação não pode ser desfeita.") },
-            confirmButton = {
-                TextButton(
-                    enabled = !state.busy,
-                    onClick = { model.deleteNote(toDelete); deleteId = null },
-                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                ) { Text("Apagar") }
-            },
-            dismissButton = { TextButton(onClick = { deleteId = null }) { Text("Cancelar") } },
+        DeleteNoteDialog(
+            note = toDelete,
+            busy = state.busy,
+            onDismiss = { deleteId = null },
+            onConfirm = { model.deleteNote(toDelete); deleteId = null },
         )
     }
+}
+
+@Composable
+internal fun DeleteNoteDialog(note: NoteHeader, busy: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Apagar nota?") },
+        text = { Text("“${note.displayTitle}” será apagada deste dispositivo. Essa ação não pode ser desfeita.") },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text("Apagar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
 
 @Composable

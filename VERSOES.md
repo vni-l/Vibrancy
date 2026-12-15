@@ -4,7 +4,7 @@
 
 | Canal | Nome apresentado | Próximas versões | Pasta local |
 | --- | --- | --- | --- |
-| Beta de teste | Vibrancy 0.13.9.b.2 | 0.13.9.b.3 e seguintes | Beta-teste |
+| Beta de teste | Vibrancy 0.13.9.b.3 | Rodadas seguintes sob aprovação | Beta-teste |
 | Oficial estável | Versões com três componentes | 0.13.9, 0.14.0 e seguintes | Oficial-release |
 
 As novas versões beta têm o formato `major.minor.patch.b.N`, e as versões estáveis usam `major.minor.patch`. As betas históricas de três componentes, como 0.12.0 e 0.13.0, conservam sua classificação e permanecem em Beta-teste.
@@ -23,17 +23,22 @@ As cópias idênticas encontradas durante a organização foram consolidadas ap�
 
 ## Gerar uma build
 
-Defina versionName e versionCode em app/build.gradle.kts e execute o comando abaixo.
+Defina `versionName` e `versionCode` em `app/build.gradle.kts`. O `versionCode` é um contador crescente em cada atualização entregue, inclusive na promoção de beta para oficial. A 0.13.9.b.3 usa o código 45 e sucede a 0.13.9.b.2 de código 44.
 
-```sh
-./gradlew testDebugUnitTest lintDebug packageUpdate
-```
+| Modalidade | Comando Gradle | Saída e uso |
+| --- | --- | --- |
+| Development | `./gradlew :app:assembleDebug` | `app/build/outputs/apk/debug/app-debug.apk`. D8, assinatura de desenvolvimento e depuração. |
+| Laboratory | `./gradlew :app:assembleLab` | `app/build/outputs/apk/lab/app-lab.apk`. Pacote `com.local.notedesk.android.lab`, assinatura de teste e profiling via shell. A configuração padrão inclui as otimizações aprovadas. |
+| Beta | `./gradlew :app:packageUpdate` com versão `x.y.z.b.N` | `Beta-teste/Vibrancy-<versão>.apk`. Variante `beta` com o pacote oficial e a chave local compatível. |
+| Oficial | `./gradlew :app:packageUpdate` ou `./gradlew :app:bundleOfficial` com versão `x.y.z` | APK em `Oficial-release/` ou AAB em `app/build/outputs/bundle/release/`. Requer credenciais de produção. |
 
-A tarefa packageUpdate valida a versão e seleciona a pasta pelo sufixo. Exemplos de saída são Beta-teste/Vibrancy-0.13.9.b.1.apk e Oficial-release/Vibrancy-0.13.9.apk. As duas pastas são ignoradas pelo Git. Os APKs anteriores à troca de nome conservam o prefixo NoteMe. O APK intermediário do Gradle continua sendo gerado em app/build/outputs/apk/debug/app-debug.apk.
+Para repetir os braços Lab, use `-PlabR8=false` para D8, `-PlabShrink=false -PlabBaselineProfile=false` para R8 isolado, ou `-PlabBaselineProfile=false` para R8 com redução de recursos e apenas os perfis transitivos. A instalação via ADB em aparelho de uso cotidiano fica restrita ao Lab.
 
-versionCode é um contador interno do Android e deve aumentar a cada atualização entregue, inclusive ao promover uma beta para oficial. Ele é independente do nome exibido. A beta 0.13.1 usa versionCode 30.
+O empacotamento usa Python 3.11 ou posterior e as ferramentas `aapt2`, `apksigner` e `profgen` do SDK. Configure `VIBRANCY_PYTHON` se o interpretador local tiver outro nome. Para a Beta, indique o keystore existente via `VIBRANCY_BETA_KEYSTORE` se estiver fora do local padrão de desenvolvimento. A validação exige a impressão digital compatível com a Beta anterior. O APK só entra no canal após testes unitários, lint da variante e verificação do artefato. Mapeamento, manifesto, assinatura e verificação do perfil ficam em `Artefatos-build/<versão>/<variante>/<sha256>/`. Um arquivo de canal com o mesmo nome e bytes diferentes é preservado.
 
-Alterar somente o nome do arquivo conserva a versão mostrada pelo Android. Para alinhar os Ajustes e os metadados ao novo número, é necessário recompilar e assinar. A numeração oficial também exige avaliar a assinatura e a configuração de distribuição. A tarefa atual gera a build de depuração do projeto.
+Quando houver assinatura de produção, forneça localmente `VIBRANCY_OFFICIAL_KEYSTORE`, `VIBRANCY_OFFICIAL_STORE_PASSWORD`, `VIBRANCY_OFFICIAL_KEY_ALIAS` e `VIBRANCY_OFFICIAL_KEY_PASSWORD`. Sem essas credenciais, o pedido de artefato Oficial assinado falha. `./gradlew :app:assembleRelease :app:bundleRelease` pode gerar saídas para inspeção sem credenciais. As saídas sem assinatura são apenas para inspeção.
+
+O Baseline Profile próprio versionado é compartilhado por Beta, Oficial e Lab otimizado. No momento, a configuração aprovada usa R8, redução de recursos e Baseline Profile. [Validação no A06 e regeneração do perfil](docs/performance-0140/08-runtime-distribuicao.md)
 
 ## GitHub
 
