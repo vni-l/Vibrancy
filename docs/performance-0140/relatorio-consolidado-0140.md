@@ -1,5 +1,7 @@
 # Vibrancy · Relatório consolidado do ciclo 0.14.0
 
+> Registro histórico do ciclo 0.13.9.b.N: os formatos e comandos atuais estão em [VERSOES.md](../../VERSOES.md).
+
 11 de dezembro de 2026 · **NO-GO para lançamento** · [Matriz de aceite](09-validacao-final.md) · [Referência reproduzível](referencia-de-performance.md)
 
 > [Análise dos testes executados e da melhoria de leitura regional](analise-testes-e-melhoria-regional.md)

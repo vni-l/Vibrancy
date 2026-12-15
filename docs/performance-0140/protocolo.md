@@ -1,5 +1,7 @@
 # Vibrancy — Protocolo de engenharia de performance 0.14.0
 
+> Registro histórico do ciclo 0.13.9.b.N: os formatos e comandos atuais estão em [VERSOES.md](../../VERSOES.md).
+
 ## Objetivo
 
 Transformar o Vibrancy em um editor Markdown Android de primeira prateleira em desempenho, responsividade, eficiência de recursos, escalabilidade e integridade.

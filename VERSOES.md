@@ -40,6 +40,6 @@ O empacotamento usa Python 3.11 ou posterior e `aapt2`, `apksigner` e `profgen` 
 
 ## GitHub e histórico
 
-Betas e RCs são publicadas como Pre-release, com tags correspondentes aos novos nomes, como `vx.y.z-b.N` e `vx.y.z-rc.N`. Estáveis usam `vx.y.z`. A decisão de publicar uma versão estável continua com o responsável pelo projeto. As releases e tags antigas conservam seus identificadores originais.
+A [0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) é a release principal atual no GitHub. A [0.13.9.b.3](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9.b.3) é uma preview posterior, sem substituir a principal. As novas Betas e RCs são publicadas como Pre-release, com tags correspondentes aos novos nomes, como `vx.y.z-b.N` e `vx.y.z-rc.N`. Estáveis usam `vx.y.z`. A decisão de publicar uma versão estável e substituir a principal cabe ao responsável pelo projeto. As releases e tags antigas conservam seus identificadores originais.
 
 O identificador Android `com.local.notedesk.android` é legado técnico indispensável para atualizar instalações existentes e acessar seus dados; ele não é o nome do projeto. O certificado também precisa coincidir e o `versionCode` ser superior. Evidências transitórias ficam em `Temporario/`; APKs e chaves não são enviados ao Git.

@@ -1,6 +1,6 @@
 # Vibrancy 0.13.9.b.3 — Preview
 
-Esta beta reúne o ciclo de desempenho iniciado na 0.13.9.b.1 e prepara o aplicativo para uso e diagnóstico final. A principal mudança é um APK muito menor, com otimizações de compilação e um perfil de execução próprio. A versão continua sendo uma prévia; a versão estável será uma publicação separada.
+Esta beta reúne o ciclo de desempenho iniciado na 0.13.9.b.1 e prepara o aplicativo para uso e diagnóstico final. A principal mudança é um APK muito menor, com otimizações de compilação e um perfil de execução próprio. A versão continua sendo uma prévia; a 0.13.8 permanece como release principal no GitHub.
 
 ## Evolução do desempenho
 
@@ -42,4 +42,4 @@ O APK foi gerado antes de uma revisão posterior de legibilidade em `HomeNotes.k
 
 ## Canais na época da entrega
 
-A convenção atual está em [VERSOES.md](../VERSOES.md). À época desta entrega, **Development** apoia depuração; **Lab** usa o pacote isolado `.lab` para testes iniciais e ADB; **Beta/Preview** é a candidata de distribuição para uso e diagnóstico final; **Oficial** é a versão estável com credenciais de produção. [Comandos, assinatura e política de canais](../VERSOES.md)
+A convenção atual está em [VERSOES.md](../VERSOES.md). À época desta entrega, **Development** apoiava a depuração; **Lab** usava o pacote isolado `.lab` para testes iniciais e ADB; **Beta/Preview** servia a uso e diagnóstico final; e **Oficial** era reservado à versão estável com credenciais de produção. [Comandos, assinatura e política de canais](../VERSOES.md)

@@ -1,5 +1,7 @@
 # Etapa 9 · Validação final da 0.14.0
 
+> Registro histórico do ciclo 0.13.9.b.N: os formatos e comandos atuais estão em [VERSOES.md](../../VERSOES.md).
+
 11 de dezembro de 2026 · Galaxy A06 SM-A065M, Android 16
 
 ## Decisão de lançamento

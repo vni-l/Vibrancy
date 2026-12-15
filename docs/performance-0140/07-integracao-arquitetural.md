@@ -1,5 +1,7 @@
 # Etapa 7 · Integração arquitetural
 
+> Registro histórico do ciclo 0.13.9.b.N: os formatos e comandos atuais estão em [VERSOES.md](../../VERSOES.md).
+
 11 de dezembro de 2026 · decisão de integração pendente · [Protocolo do ciclo](protocolo.md) · [Proposta da Etapa 6](06-proposta-arquitetura.md)
 
 ## Decisão e referência do checkout

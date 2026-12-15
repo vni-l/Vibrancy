@@ -88,11 +88,13 @@ As versões declaradas estão em [app/build.gradle.kts](../app/build.gradle.kts)
 | Caminho | Responsabilidade |
 | --- | --- |
 | `app/src/main/AndroidManifest.xml` e `app/src/main/res/` | Componentes Android, ícones, temas, splash e regras de extração de dados. |
-| `app/src/lab/AndroidManifest.xml` | Configuração de profiling via shell exclusiva das builds Lab. |
+| Variante Gradle `lab` | APK depurável de teste, com sufixo de pacote `.lab` e assinatura de desenvolvimento. |
 | `app/src/productionProfiles/baseline-prof.txt` | Regras próprias de início, navegação, edição e criação usadas por Beta, RC e Oficial. |
 | `app/src/test/` | Testes locais de persistência, catálogo, concorrência, Markdown, seleção, histórico, rascunho, importação e integridade. |
 | `tests/library_ui.py` | Roteiro ADB para a Biblioteca em um emulador sintético. |
-| `scripts/package-update.py` | Valida identificação, assinatura, otimizações e perfil, arquiva o mapa R8 e entrega o APK na pasta do canal. |
+| `scripts/package-lab.py` | Verifica o APK Lab e o arquiva por hash em `Lab/`. |
+| `scripts/package-update.py` | Valida identificação, assinatura, otimizações e perfil, arquiva o mapa R8 e entrega o APK Beta, RC ou estável na pasta do canal. |
+| `tests/test_distribution.py` | Verifica formatos, destinos dos canais e proteção contra colisão de APKs. |
 | `scripts/selecionar-baseline-profile.py` | Seleciona e ordena regras do código próprio a partir do dump textual do Lab. |
 
 O estado da 0.13.9.b.3 e os limites das medições em aparelho estão no [relatório de runtime e distribuição](performance-0140/08-runtime-distribuicao.md).

@@ -5,7 +5,7 @@
 
 Seu espaço pessoal para escrever, organizar ideias e conectar notas no Android. O Vibrancy guarda o conteúdo no aparelho, funciona offline e permite levar seus arquivos em Markdown e ZIP para outros aplicativos.
 
-<p align="center"><a href="https://github.com/vni-l/Vibrancy/releases">Ver versões e downloads</a></p>
+<p align="center"><a href="https://github.com/vni-l/Vibrancy/releases/latest">Baixar a release principal</a> · <a href="https://github.com/vni-l/Vibrancy/releases">Ver todas as versões</a></p>
 
 <div align="center">
   <img src="docs/imagens/recentes-perfil-suave.png" width="300" alt="Tela inicial do Vibrancy com notas recentes, busca e nota em destaque">
@@ -33,6 +33,8 @@ As imagens mostram dados de exemplo.
 | Exporta a coleção | Preserva os arquivos Markdown e seus caminhos relativos no ZIP. Se houver páginas ilegíveis ou imagens ausentes, pede confirmação para gerar uma cópia parcial. |
 
 As notas, fotos e preferências ficam no armazenamento privado do Android. O app funciona sem conta, e o backup automático do Android está desativado. Use a exportação para guardar uma cópia independente.
+
+A [release principal 0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) permanece disponível para download. As funcionalidades descritas abaixo acompanham o código atual; algumas estão nas previews posteriores e podem não estar na 0.13.8.
 
 ## Destaque da 0.13.9.b.3
 
@@ -93,7 +95,7 @@ A organização da Biblioteca e as datas locais de criação ficam no dispositiv
 
 ## Instalar
 
-Baixe o APK na página de releases e abra-o no Android. O app requer **Android 8.0 ou posterior**. A beta 0.13.9.b.3 usa um APK não depurável e otimizado, com o certificado temporário usado nas betas anteriores. As versões históricas distribuídas como Debug conservam seus APKs originais.
+Baixe o APK da [release principal 0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) ou escolha uma [preview](https://github.com/vni-l/Vibrancy/releases) e abra-o no Android. O app requer **Android 8.0 ou posterior**. A beta 0.13.9.b.3 usa um APK não depurável e otimizado, com o certificado temporário usado nas betas anteriores. As versões históricas distribuídas como Debug conservam seus APKs originais.
 
 Atualizar uma instalação exige o mesmo pacote e certificado. Exporte as notas antes de desinstalar, pois o Android remove os arquivos privados do aplicativo.
 
@@ -119,6 +121,6 @@ O Lab fica em `Lab/`; a Beta em `Beta-teste/`; a RC em `Beta-teste/Rc-estável/`
 | Histórico e contagem | `EditHistory`, `EditorValue`, `NoteCountSnapshot` | Restauram ações e cursor e reaproveitam a contagem do texto visível. |
 | Dados locais | `NoteStore`, `DraftStore`, `NoteLibrary` | Guardam notas Markdown, checkpoint do editor e organização da Biblioteca. |
 | Importação, exportação e imagens | `MarkdownTransfer`, `NoteArchive`, `AttachmentMaintenance`, `WorkspacePhoto` | Leem arquivos selecionados, montam o ZIP, tratam anexos e guardam a foto do perfil. |
-| Build e entrega | `app/build.gradle.kts`, `scripts/package-update.py`, `app/src/productionProfiles/` | Configuram variantes, validam os APKs e mantêm o perfil de execução otimizado. |
+| Build e entrega | `app/build.gradle.kts`, `scripts/package-lab.py`, `scripts/package-update.py`, `app/src/productionProfiles/` | Configuram variantes, validam os APKs e mantêm o perfil de execução otimizado. |
 
 O código de produção está em `app/src/main/java/com/vibrancy/android/` e os testes em `app/src/test/`. O [mapa completo da arquitetura](docs/arquitetura.md) explica cada arquivo, o fluxo de abertura e salvamento, a localização dos dados e a stack. O [relatório da 0.13.9.b.3](docs/performance-0140/08-runtime-distribuicao.md) documenta a entrega e as medições em aparelho.
