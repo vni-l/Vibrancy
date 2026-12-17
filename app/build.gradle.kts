@@ -26,8 +26,8 @@ android {
         applicationId = "com.local.notedesk.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = providers.gradleProperty("vibrancyVersionCode").map(String::toInt).orElse(48).get()
-        versionName = providers.gradleProperty("vibrancyVersion").orElse("0.13.9-b.4").get()
+        versionCode = providers.gradleProperty("vibrancyVersionCode").map(String::toInt).orElse(53).get()
+        versionName = providers.gradleProperty("vibrancyVersion").orElse("0.13.9-b.5").get()
         resValue("string", "app_version", requireNotNull(versionName))
     }
 

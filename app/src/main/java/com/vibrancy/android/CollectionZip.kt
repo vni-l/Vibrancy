@@ -29,6 +29,14 @@ internal fun InputStream.boundedBytes(limit: Int): ByteArray {
     }
 }
 
+internal fun InputStream.verifiedBytes(limit: Int, expected: Long): ByteArray {
+    if (expected > limit) throw IOException("Arquivo acima do limite de leitura.")
+    val data = boundedBytes(limit)
+    if (expected >= 0 && data.size.toLong() != expected)
+        throw IOException("Leitura incompleta. Confira o armazenamento e tente novamente.")
+    return data
+}
+
 internal fun cacheZip(input: InputStream, path: Path, check: () -> Unit) {
     val limit = minOf(collectionLimit, path.parent.toFile().usableSpace - 32L * 1024 * 1024)
     Files.newOutputStream(path).use { output ->
@@ -48,6 +56,11 @@ internal fun cacheZip(input: InputStream, path: Path, check: () -> Unit) {
 private fun valid(condition: Boolean) {
     if (!condition) throw IOException("ZIP incompatível, corrompido ou fora dos limites de segurança.")
 }
+
+// Um ZIP feito pelo gerenciador de arquivos pode conter este marcador.
+// Ele será validado e ignorado, pois pertence à indexação do aparelho.
+private fun String.isMediaMarker() = substringAfterLast('/') == ".nomedia" &&
+    parentDir().substringAfterLast('/').equals("attachments", true)
 
 // ZipFile não expõe o modo Unix. Inspecionar o diretório central antes de alocar as entradas.
 private fun inspectCentral(path: Path): Int = RandomAccessFile(path.toFile(), "r").use { file ->
@@ -92,6 +105,7 @@ private fun validatePath(name: String) {
 internal data class ZipPlan(
     val folders: List<String>, val hashes: Map<String, String>, val conflicts: Set<String>, val bytes: Long,
     val unresolvedImages: Int,
+    val remainingBytes: Long = bytes,
 ) {
     val notes get() = hashes.keys.count { it.isNotePath() }
     val images get() = hashes.size - notes
@@ -116,11 +130,13 @@ internal fun inspectZip(path: Path, existing: Map<String, Boolean>, progress: (I
     val conflicts = linkedSetOf<String>()
     var size = 0L
     var unresolved = 0
+    var remaining = 0L
     fun register(name: String, directory: Boolean) {
         val key = name.pathKey()
         val before = keys.putIfAbsent(key, name to directory)
         valid(before == null || before == (name to directory))
         valid(keys.size <= entryLimit)
+        if (!directory && name.isMediaMarker()) return
         if (occupied[key]?.any { it != name || !directory || existing[it] != true } == true ||
             name.parentDir() in conflicts) conflicts += name
         if (directory) folders += name
@@ -140,7 +156,7 @@ internal fun inspectZip(path: Path, existing: Map<String, Boolean>, progress: (I
             register(name, entry.isDirectory)
             if (entry.isDirectory) valid(entry.size == 0L)
             else {
-                valid(name.isNotePath() || name.isImagePath())
+                valid(name.isNotePath() || name.isImagePath() || (name.isMediaMarker() && entry.size in 0..4096L))
                 size += entry.size
                 valid(size in 0..collectionLimit)
             }
@@ -153,6 +169,7 @@ internal fun inspectZip(path: Path, existing: Map<String, Boolean>, progress: (I
             if (entry.isDirectory) return@forEachIndexed
             val name = entry.name
             val raw = zip.payload(entry)
+            if (name.isMediaMarker()) return@forEachIndexed
             if (name.isNotePath()) {
                 val text = raw.utf8()
                 if (name !in conflicts && "![" in text) {
@@ -162,10 +179,24 @@ internal fun inspectZip(path: Path, existing: Map<String, Boolean>, progress: (I
                     }
                 }
             }
+            if (name !in conflicts) remaining += raw.size
             hashes[name] = revision(raw)
         }
     }
-    return ZipPlan(folders.toList(), hashes, conflicts, size, unresolved)
+    return ZipPlan(folders.toList(), hashes, conflicts, size, unresolved, remaining)
+}
+
+// Reabrir um ZIP interrompido só reutiliza destinos exatos, com os mesmos bytes.
+internal fun checkRestore(plan: ZipPlan, existing: Map<String, Boolean>, hash: (String) -> String) {
+    val occupied = existing.keys.groupBy { it.pathKey() }
+    for (name in plan.folders + plan.hashes.keys) {
+        val matches = occupied[name.pathKey()].orEmpty()
+        val folder = name !in plan.hashes
+        if (matches.isEmpty() && name !in plan.conflicts) continue
+        if (matches.singleOrNull() != name || existing[name] != folder ||
+            (!folder && (name !in plan.conflicts || hash(name) != plan.hashes[name])))
+            throw IOException("Conflito em $name. Confira o destino ou escolha uma pasta vazia.")
+    }
 }
 
 internal fun restoreZip(path: Path, plan: ZipPlan, create: (String) -> Unit,
@@ -193,6 +224,7 @@ internal fun exportTree(output: Path, tree: TreeStorage): ArchiveResult {
     val files = tree.entries()
     val selected = files.filter { (name, file) -> file.directory || name.isNotePath() || name.isImagePath() }
     val missing = mutableSetOf<String>()
+    val expected = mutableMapOf<String, String>()
     var failed = 0
     replaceAtomically(output) { temp ->
         ZipOutputStream(Files.newOutputStream(temp).buffered()).use { zip ->
@@ -209,14 +241,19 @@ internal fun exportTree(output: Path, tree: TreeStorage): ArchiveResult {
                     continue
                 }
                 zip.putNextEntry(ZipEntry(if (file.directory) "$name/" else name))
-                if (raw != null) zip.write(raw)
+                if (raw != null) {
+                    expected[name] = revision(raw)
+                    zip.write(raw)
+                }
                 zip.closeEntry()
             }
         }
         tree.refresh()
         if (tree.entries() != files) throw IOException("A coleção mudou durante a exportação.")
         // O próprio leitor deve aceitar a cópia antes de oferecê-la ao usuário.
-        inspectZip(temp, emptyMap()) { _, _ -> }
+        val verified = inspectZip(temp, emptyMap()) { _, _ -> }
+        if (verified.hashes != expected || !verified.folders.containsAll(selected.filterValues { it.directory }.keys))
+            throw IOException("ZIP incompleto.")
     }
     return ArchiveResult(failed, missing.size)
 }

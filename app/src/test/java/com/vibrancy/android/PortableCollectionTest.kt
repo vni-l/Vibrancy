@@ -123,6 +123,23 @@ class PortableCollectionTest {
         assertEquals(1, noteEmbeds(text).count())
     }
 
+    @Test fun androidMarkerInManualBackupIsNotAUserFileOrConflict() {
+        val marker = "Vibrancy/attachments/.nomedia"
+        val note = "Vibrancy/Pasta/n.md"
+        val image = "Vibrancy/attachments/a.jpg"
+        val file = zip(marker to "timestamp", note to "![Foto](../attachments/a.jpg)", image to "image")
+        val plan = inspectZip(file, mapOf(marker to false)) { _, _ -> }
+        assertEquals(0, plan.unresolvedImages)
+        assertEquals(1, plan.images)
+        assertTrue(plan.conflicts.isEmpty())
+        val restored = mutableListOf<String>()
+        restoreZip(file, plan, {}, { path, _ -> restored.add(path) }) { _, _ -> }
+        assertEquals(listOf(image, note), restored)
+        for ((path, data) in listOf(".nomedia" to "", "A/.nomedia" to "", marker to "x".repeat(4097))) {
+            assertThrows(IOException::class.java) { inspectZip(zip(path to data), emptyMap()) { _, _ -> } }
+        }
+    }
+
     @Test fun importSkipsExistingFilesAndCollidingSubtrees() {
         val file = zip("A/B/n.md" to "um", "outra.md" to "dois", "Livre.md" to "3", "Vazia/" to "")
         val plan = inspectZip(file,mapOf("a" to false, "OUTRA.md" to false)) { _, _ -> }
@@ -162,6 +179,7 @@ class PortableCollectionTest {
         }
         val second = inspectZip(zip,existing) { _, _ -> }
         assertEquals(setOf("attachments/$id.jpg"),second.conflicts)
+        assertEquals(first.bytes - 5L, second.remainingBytes)
         restoreZip(zip,second,{}, { path, _ -> assertEquals("$id.md",path); existing[path] = false }) { _, _ -> }
         assertEquals(3, existing.size)
     }

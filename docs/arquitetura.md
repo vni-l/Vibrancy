@@ -89,6 +89,14 @@ Na Lab.12 da b.4, `NoteEmbeds.kt` também projeta imagens locais entre trechos d
 
 A seção seguinte documenta a base b.4 anterior ao experimento.
 
+### Anexos compartilhados na Lab 0.13.9-b.5-lab.1
+
+Quando uma nota já contém um caminho novo e o inventário ainda não conhece a imagem, `TreeStorage.image` consulta os diretórios que faltam pelo SAF em IO. Usa somente os filhos do caminho permitido por `imagePaths`, com a mesma prioridade local e a exceção legada descrita acima. A consulta não reescreve a nota nem reconstrói o catálogo inteiro. O editor, a ampliação e Recentes passam por `attachmentPreview`. O conteúdo de um rascunho já aberto continua sujeito à proteção de revisão.
+
+Para novas fotos SAF, `addImage` deriva um UUID de candidato do SHA-256 dos bytes. Reutiliza o arquivo somente após conferir tamanho e conteúdo. Se o caminho estiver ocupado por conteúdo diferente, grava com outro UUID. Os vínculos antigos permanecem válidos. O ZIP preserva nomes e caminhos originais mesmo quando os bytes se repetem.
+
+O Vibrancy cria `.nomedia` na pasta reservada `attachments` antes de gravar imagens, inclusive na restauração e na migração. Ao abrir a coleção, também protege `attachments` da raiz quando contém fotos com nome UUID. O marcador controla a indexação por galerias compatíveis, sem restringir acesso aos arquivos. Uma recusa do provedor não bloqueia as notas. O ZIP exportado omite o marcador. Na importação de um ZIP manual, o leitor valida e ignora apenas marcadores de até 4 KiB diretamente em pastas `attachments`.
+
 ### Pasta ativa a partir da beta 0.13.9-b.4
 
 A preferência `storage` guarda a árvore concedida e, para criação, o ID da subpasta escolhida. A concessão de criação cobre o pai autorizado. A coleção começa na subpasta. A troca encerra a Activity anterior e abre uma sessão com índice, fixação, organização e checkpoint separados por pasta. A leitura recursiva usa uma projeção por diretório no provedor local do Android. O app consulta tamanho e data antes de preparar as prévias alteradas. Abertura e retorno à lista após sair do app permitem reconciliar o catálogo. Edições externas de mesmo tamanho e data podem escapar ao índice. O editor relê os bytes e protege a gravação com SHA-256.
@@ -122,3 +130,21 @@ O diário privado `replace-<escopo>` permite concluir ou desfazer uma troca inte
 | `scripts/selecionar-baseline-profile.py` | Seleciona e ordena regras do código próprio a partir do dump textual do Lab. |
 
 O estado da 0.13.9.b.3 e os limites das medições em aparelho estão no [relatório de runtime e distribuição](performance-0140/08-runtime-distribuicao.md).
+
+### Identidade e recuperação na 0.13.9-b.5-lab.2
+
+Notas novas, cópias e importações individuais recebem UUID próprio. A edição preserva o nome. No SAF, `identifyNotes` reúne as reivindicações por UUID durante o inventário. Um nome canônico único recupera a chave. Para outros nomes, o vínculo de um movimento exige a revisão no mesmo registro privado `moved-<escopo>`. Sem vínculo, a chave derivada só vale no escopo e caminho atuais. Vínculos antigos sem evidência, revisões divergentes, caminhos livres desocupados observados e UUIDs repetidos impedem associação automática. O aviso indica caminhos a conferir no gerenciador de arquivos. Preserve as versões separadamente e reimporte como nova página se precisar de outra identidade. O índice não decide a associação.
+
+O plano `move-<escopo>` registra a árvore movida, hashes inclusive de notas sem reescrita e revisões previstas de referências inline. Só um lado completo permite cancelar ou retomar. Ambiguidade mantém o plano. Planos antigos insuficientes podem exigir intervenção. Os marcadores de endereço e as revisões ficam fora do ZIP. A verificação de uma edição pelo app mantém a revisão do vínculo pelo diário de substituição. Edições externas de nomes vinculados podem exigir confirmação externa. Uma substituição entre inventários sem evidência distinguível continua indetectável.
+
+O ZIP mantém caminhos e bytes, sem manifesto de identidade. A restauração exige correspondência de caminhos, tipos e hashes para reaproveitar entradas. Repita a seleção do ZIP após interrupção. Um conflito divergente impede a integração. A exportação verifica o ZIP preparado e relê o destino Android. Falha nessa leitura impede confirmar sucesso. Definições de referência, wikilinks e sintaxes desconhecidas continuam sem reescrita. Títulos não movem arquivos.
+
+Na Lab.3 e na Beta local, o primeiro inventário da sessão confere os vínculos privados por SHA-256. Um inventário seguinte pode reutilizar a associação conferida se a entrada inteira permanecer igual, com data conhecida e mesmo vínculo. Abrir a nota confere os bytes, inclusive quando o carimbo coincide. Uma divergência observada suspende a associação. O plano de movimento também verifica a revisão vinculada ao ler os arquivos. Não há leitura adicional de toda a coleção a cada edição.
+
+### Revisão assistida na b.5 código 53
+
+Na tela inicial, **Revisar vínculos** aparece para conflitos e possíveis movimentos externos de arquivos com vínculo privado. A lista é montada com o inventário em memória. Um movimento externo é sugerido quando o endereço anterior está livre, existe uma única origem vinculada ausente com o mesmo nome e o UUID não foi reivindicado. Ao selecionar o arquivo, o app lê até o limite de nota e mostra os primeiros 600 caracteres. Para reconectar em outro endereço, a revisão deve coincidir com a registrada. Uma edição externa no mesmo endereço exige confirmação explícita para atualizar um vínculo único. Toda confirmação revalida o inventário e a revisão da prévia. A reconexão altera apenas o registro privado. Referências antigas e organização por caminho podem precisar de intervenção.
+
+Em duplicação canônica, é possível preservar uma cópia com UUID novo na mesma pasta. Os originais continuam intactos e suspensos até a separação manual. A revisão não identifica automaticamente renomeações ou movimentos de arquivos sem vínculo.
+
+O movimento pelo app também reconhece definições Markdown em uma linha com destino local simples, inclusive fragmentos. Mantém wikilinks, títulos opcionais em definições e sintaxes complexas sem ajuste. O leitor de notas e imagens confere o tamanho declarado no descritor SAF quando conhecido. A estimativa de restauração considera os bytes ainda ausentes, após conferir os destinos existentes. A reserva de espaço no armazenamento primário é conferida na prévia e na confirmação. O cartão SD continua sujeito ao erro de gravação informado pelo provedor.

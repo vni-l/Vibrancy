@@ -48,6 +48,7 @@ data class NotesState(
     val backgroundTone: BackgroundTone = BackgroundTone.Original,
     val unreadable: Int = 0,
     val error: String? = null,
+    val reviewCount: Int = 0,
     val workspaceName: String = "",
     val workspaceReady: Boolean = false,
     val homeTipPending: Boolean = false,
@@ -252,6 +253,19 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal suspend fun reviewList() = withContext(Dispatchers.IO) { active?.reviews().orEmpty() }
+
+    internal suspend fun inspectReview(target: ReviewTarget) = withContext(Dispatchers.IO) {
+        active?.inspectReview(target)
+    }
+
+    internal fun resolveIdentity(note: ReviewedNote, reconnect: Boolean) {
+        physicalChange({
+            val message = if (reconnect) "Página reconectada" else "Cópia salva na mesma pasta"
+            android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_SHORT).show()
+        }, true) { resolveReview(note, reconnect) }
+    }
+
     fun createFolder(name: String, parent: UUID?, saved: (UUID) -> Unit) {
         if (active != null) {
             val prefix = if (parent == null) "" else state.value.library.folders[parent] ?: return
@@ -389,18 +403,17 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
 
     internal fun linkedId(draft: Note, embed: NoteEmbed): UUID? {
         val tree = active ?: return embed.id
-        val target = resolvePath(draft.directory.child("note.md"), embed.path ?: "${embed.id}.md") ?: return null
-        return tree.ids[target] ?: embed.id.takeIf { embed.path == null && it in tree.paths }
+        return linkedNote(draft.directory.child("note.md"), embed, tree.ids, tree.paths)
     }
 
     internal fun importAttachment(uri: Uri, completed: (NoteEmbed?) -> Unit) {
         val draft = state.value.draft ?: return
         viewModelScope.launch {
-            val id = UUID.randomUUID()
             val saved = try {
                 writes.withLock {
                     withContext(Dispatchers.IO) {
                         if (active == null) {
+                            val id = UUID.randomUUID()
                             storeWorkspacePhoto(app.contentResolver, uri, attachments.resolve("$id.jpg").toPath(), maxSize = 1200)
                             NoteEmbed(EmbedKind.Image, id)
                         } else documentIO {
@@ -409,10 +422,11 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
                             val ext = bounds.outMimeType?.substringAfter('/')?.replace("jpeg", "jpg")
-                            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || !("a.$ext").isImagePath())
+                            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || ext == null || !("a.$ext").isImagePath())
                                 throw IOException("Formato de imagem inválido.")
-                            val name = "$id.$ext"
-                            active.addImage(name, raw)
+                            // O armazenamento pode devolver uma cópia idêntica já existente.
+                            val name = active.addImage(ext, raw)
+                            val id = UUID.fromString(name.substringBeforeLast('.'))
                             NoteEmbed(EmbedKind.Image, id, relativePath(draft.directory.child("note.md"), "attachments/$name"))
                         }
                     }
@@ -459,8 +473,9 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                 inlinePhotos.get(key)?.let { return@withLock it }
             }
             val file = attachments.resolve("${embed.id}.jpg")
-            val entry = active?.let { key.paths.find(it::lookup) }
-            if (active != null && (entry == null || entry.directory)) return@withLock null
+            // Uma outra instalação pode ter criado o anexo depois do último inventário.
+            val entry = try { active?.image(key.paths) } catch (_: IOException) { return@withLock null }
+            if (active != null && entry == null) return@withLock null
             val target = if (full || entry == null) null else
                 diskPhotos.target("$suffix/${entry.uri}/${entry.path}", entry.stamp.modified, entry.stamp.size)
             val bitmap = decodeSlots.withPermit {
@@ -600,13 +615,14 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
             var initializing = true
             try {
                 if (active != null) {
-                    val physical = withContext(Dispatchers.IO) {
+                    val (physical, reviewCount) = withContext(Dispatchers.IO) {
                         if (refreshTree) active.refresh()
+                        if (restore) active.protectExistingAttachments()
                         featuredThumbnails.evictAll()
                         inlinePhotos.evictAll()
-                        active.initialLibrary()
+                        active.initialLibrary() to active.reviews().size
                     }
-                    state.update { it.copy(location = active.label, storageFailure = false, storageSetup = false,
+                    state.update { it.copy(location = active.label, error = active.identityWarning, reviewCount = reviewCount, storageFailure = false, storageSetup = false,
                         library = physical, selectedFolder = it.selectedFolder?.takeIf(physical.folders::containsKey),
                         restoreOffer = storage.getBoolean("offer", false), imageGeneration = it.imageGeneration + 1,
                         transfer = it.transfer ?: if (storage.getBoolean("import$suffix", false))
@@ -1028,37 +1044,45 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                         documentIO {
                             tree.refresh()
                             val existing = tree.entries()
+                            fun checkSpace(zip: ZipPlan) {
+                                if (zip.remainingBytes > 0 &&
+                                    android.provider.DocumentsContract.getTreeDocumentId(tree.tree).startsWith("primary:") &&
+                                    zip.remainingBytes > importFile.toFile().usableSpace - 32L * 1024 * 1024)
+                                    throw IOException("Espaço insuficiente para os arquivos restantes.")
+                            }
                             if (plan == null) {
                                 app.contentResolver.openInputStream(requireNotNull(uri))?.use { cacheZip(it, importFile, ::check) }
                                     ?: throw IOException("ZIP indisponível.")
                                 val inspected = inspectZip(importFile, existing.mapValues { it.value.directory }, ::progress)
-                                if (android.provider.DocumentsContract.getTreeDocumentId(tree.tree).startsWith("primary:") &&
-                                    inspected.conflicts.isEmpty() && inspected.bytes > importFile.toFile().usableSpace - 32L * 1024 * 1024)
-                                    throw IOException("Espaço insuficiente para restaurar a coleção.")
+                                tree.validateRestore(inspected)
+                                checkSpace(inspected)
                                 pendingZip = inspected
                                 confirm = true
                                 val mode = if (existing.isEmpty()) "Restaurar em" else "Integrar em"
                                 "$mode ${tree.label}?\n${inspected.notes} notas · ${inspected.folders.size} pastas · ${inspected.images} imagens" +
-                                    "\n${inspected.bytes / 1024} KiB descompactados." +
+                                    "\n${inspected.bytes / 1024} KiB descompactados. Faltam ${(inspected.remainingBytes + 1023) / 1024} KiB para gravar." +
                                     (if (inspected.unresolvedImages == 0) "" else
                                         "\nReferências de imagem sem arquivo encontrado: ${inspected.unresolvedImages}.") +
                                     if (inspected.conflicts.isEmpty()) "" else
-                                        "\n${inspected.conflicts.size} conflitos serão ignorados. Links podem apontar para versões locais.\n" +
+                                        "\n${inspected.conflicts.size} arquivos idênticos já presentes.\n" +
                                             inspected.conflicts.take(3).joinToString("\n")
                             } else {
+                                tree.validateRestore(plan)
+                                checkSpace(plan)
                                 if (!storage.edit().putBoolean("import$suffix", true).commit())
                                     throw IOException("Falha ao registrar início da importação.")
                                 restoreZip(importFile, plan, { folder ->
                                     if (existing[folder]?.directory != true) tree.newFolder(folder)
                                 }, { path, raw -> tree.addFile(path, raw); imported++ }, ::progress)
                                 tree.refresh()
+                                tree.identityWarning?.let { throw IOException(it) }
                                 for ((name, hash) in plan.hashes) {
                                     check()
-                                    if (name !in plan.conflicts && tree.lookup(name)?.let { revision(tree.bytes(it)) } != hash)
+                                    if (tree.lookup(name)?.let { revision(tree.bytes(it)) } != hash)
                                         throw IOException("Falha ao conferir $name.")
                                 }
                                 if (!storage.edit().remove("import$suffix").commit()) throw IOException("Confira a conclusão da importação.")
-                                "$imported arquivos conferidos. ${plan.conflicts.size} conflitos ignorados."
+                                "$imported arquivos conferidos. ${plan.conflicts.size} arquivos idênticos mantidos."
                             }
                         }
                     }
@@ -1145,6 +1169,9 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                         val output = app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
                         output.use { input.copyTo(it) }
                     }
+                    val expected = streamRevision(Files.newInputStream(exportFile))
+                    val actual = streamRevision(app.contentResolver.openInputStream(uri) ?: throw IOException())
+                    if (expected != actual) throw IOException("Exportação incompleta.")
                     Files.deleteIfExists(exportFile)
                     true
                 } catch (_: IOException) {

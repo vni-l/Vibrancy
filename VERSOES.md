@@ -9,13 +9,13 @@
 | Candidata estável (RC) | `x.y.z-rc.N` | `Beta-teste/Rc-estável/` | Build otimizada para validação final antes da estável. |
 | Estável oficial | `x.y.z` | `Oficial-release/` | Distribuição estável após aprovação. |
 
-`N` é um inteiro positivo sem zero inicial. Essas pastas são locais e ignoradas pelo Git. A partir de `0.13.9-b.4-lab.1`, o Lab enumera os experimentos da mesma base com `-PvibrancyLab=N` (padrão 1). Avance o número a cada novo APK. O arquivador preserva o SHA-256 no nome e recusa reutilizar o número com bytes diferentes. Os Labs 1 a 8 usaram o código 46. A beta local `0.13.9-b.4` passou de 46 para 47 ao incorporar a Lab.8. A preview final `0.13.9-b.4` usa código 48. A próxima distribuição deve superar 48.
+`N` é um inteiro positivo sem zero inicial. Essas pastas são locais e ignoradas pelo Git. A partir de `0.13.9-b.4-lab.1`, o Lab enumera os experimentos da mesma base com `-PvibrancyLab=N` (padrão 1). Avance o número a cada novo APK. O arquivador preserva o SHA-256 no nome e recusa reutilizar o número com bytes diferentes. Os Labs 1 a 8 usaram o código 46. A beta local `0.13.9-b.4` passou de 46 para 47 ao incorporar a Lab.8. A preview final `0.13.9-b.4` usa código 48. A série `0.13.9-b.5` usou os códigos 49 (Lab.1), 50 (Lab.2), 51 (Lab.3), 52 (Beta local inicial) e 53 (atualização da Beta).
 
 O `versionCode` Android deve crescer a cada build distribuída, inclusive entre Beta, RC e estável. A preview `0.13.9.b.3` usou código 45 e a `0.13.9-b.4` usa código 48. O número de versão do app deve corresponder ao do APK; a transição de canal não implica que os APKs sejam byte a byte iguais.
 
 ## Gerar e arquivar
 
-Os padrões atuais são `0.13.9-b.4` e código 48. Para um novo artefato de distribuição, informe ambos explicitamente nas propriedades do Gradle ou atualize os valores padrão em `app/build.gradle.kts`. Os exemplos abaixo usam `x.y.z` e `N` como marcadores: substitua-os por números reais e escolha um código superior ao de todas as instalações que receberão a atualização.
+Os padrões atuais são `0.13.9-b.5` e código 53. Para um novo artefato de distribuição, informe ambos explicitamente nas propriedades do Gradle ou atualize os valores padrão em `app/build.gradle.kts`. Os exemplos abaixo usam `x.y.z` e `N` como marcadores: substitua-os por números reais e escolha um código superior ao de todas as instalações que receberão a atualização.
 
 ```sh
 # Teste isolado, com depuração e assinatura local de desenvolvimento

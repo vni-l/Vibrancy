@@ -51,7 +51,11 @@ internal fun relativePath(source: String, destination: String): String {
 }
 
 // Apenas destinos inline locais e inequívocos. Não interpretar código como um vínculo.
-private val link = Regex("""(?<![\\!])!?\[[^\r\n\[\]]*]\(([^()\r\n?#]+)(?:#[^()\r\n]*)?\)""")
+private val link = Regex(
+    """(?<![\\!])!?\[[^\r\n\[\]]*]\(([^()\r\n?#]+)(?:#[^()\r\n]*)?\)""" +
+        """|^ {0,3}\[(?!\^)[^\[\]\\\r\n]+]:[ \t]+([^\s<>\\?#()]+)(?:#[^\s]*)?[ \t]*$""",
+    RegexOption.MULTILINE,
+)
 private val fence = Regex("""^ {0,3}(`{3,}|~{3,})(.*)$""")
 internal fun literalRanges(text: String): List<IntRange> {
     val metadata = text.startsWith("---\n") || text.startsWith("---\r\n")
@@ -110,10 +114,10 @@ internal fun List<IntRange>.literalAt(index: Int) = binarySearch {
 } >= 0
 
 internal fun localLinks(text: String, source: String): Sequence<Pair<MatchGroup, String>> {
-    if ("](" !in text) return emptySequence()
+    if ("](" !in text && "]:" !in text) return emptySequence()
     val literals = literalRanges(text)
     return link.findAll(text).mapNotNull { match ->
-        val group = match.groups[1] ?: return@mapNotNull null
+        val group = match.groups[1] ?: match.groups[2] ?: return@mapNotNull null
         if (literals.literalAt(match.range.first)) return@mapNotNull null
         val target = resolvePath(source, group.value) ?: return@mapNotNull null
         if (target.isImagePath() || target.isNotePath()) group to target else null

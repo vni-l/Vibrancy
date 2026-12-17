@@ -37,6 +37,9 @@ internal fun prepareArchive(output: Path, store: NoteStore, attachments: Path): 
                 zip.closeEntry()
             }
         }
+        val verified = inspectZip(temporary, emptyMap()) { _, _ -> }
+        if (listing.notes.any { verified.hashes["${it.id}.md"] != it.revision })
+            throw java.io.IOException("Nota alterada durante a exportação.")
     }
     return ArchiveResult(listing.unreadable, missing)
 }

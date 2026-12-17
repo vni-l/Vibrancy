@@ -7,7 +7,7 @@ internal data class NoteEmbed(val kind: EmbedKind, val id: UUID, val path: Strin
 
 private const val UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 private const val imagePattern = """(?<!\\)!\[[^\r\n\[\]]*]\(((?!/)[^()\r\n:?#\\]{1,4096}\.(?i:jpg|jpeg|png|webp|gif|bmp|heic|heif|avif))\)"""
-private const val notePattern = """\[Nota vinculada]\(((?!/)[^()\r\n:?#\\]{1,4096}\.(?i:md))\)"""
+private const val notePattern = """(?<![\\!])\[Nota vinculada]\(((?!/)[^()\r\n:?#\\]{1,4096}\.(?i:md))\)"""
 private val embedPattern = Regex("$imagePattern|$notePattern")
 
 internal val NoteEmbed.reference: String
@@ -23,7 +23,7 @@ private fun MatchResult.asEmbed(): NoteEmbed {
     return NoteEmbed(kind, id, path.takeUnless { it == legacy })
 }
 
-private val uuidPattern = Regex(UUID_PATTERN)
+internal val uuidPattern = Regex(UUID_PATTERN)
 internal fun noteEmbeds(text: String): Sequence<NoteEmbed> {
     val literals = literalRanges(text)
     return embedPattern.findAll(text).filterNot { literals.literalAt(it.range.first) }.map { it.asEmbed() }

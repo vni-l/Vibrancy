@@ -129,6 +129,7 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
     var newPageFocusId by remember { mutableStateOf<java.util.UUID?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var editingWorkspace by rememberSaveable { mutableStateOf(false) }
+    var reviewing by remember { mutableStateOf(false) }
     var selectingExport by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf(NoteSearch.All) }
@@ -271,8 +272,13 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
                 Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
                     .imePadding().padding(horizontal = 16.dp),
             ) {
+                if (draft == null && state.reviewCount > 0) {
+                    TextButton(enabled = !state.busy && !state.indexing, onClick = { reviewing = true }) {
+                        Text("Revisar vínculos (${state.reviewCount})")
+                    }
+                }
                 state.error?.let { error ->
-                    Text(error, color = MaterialTheme.colorScheme.error)
+                    Text(error, color = MaterialTheme.colorScheme.error, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (draft?.hasContent == true && state.dirty) {
                         TextButton(enabled = !state.busy, onClick = model::saveAsCopy) { Text("Salvar como nova nota") }
                     }
@@ -305,6 +311,7 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
                 }
             }
         }
+        if (reviewing && draft == null) IdentityReviewDialog(model) { reviewing = false }
         val visibleTip = homeTip
         if (visibleTip != null && draft == null) {
             AlertDialog(
@@ -946,5 +953,72 @@ private fun PageField(
                 innerField()
             }
         },
+    )
+}
+
+@Composable
+private fun IdentityReviewDialog(model: NotesViewModel, dismiss: () -> Unit) {
+    var targets by remember { mutableStateOf<List<ReviewTarget>?>(null) }
+    var selected by remember { mutableStateOf<ReviewTarget?>(null) }
+    var note by remember { mutableStateOf<ReviewedNote?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { targets = model.reviewList() }
+    LaunchedEffect(selected) {
+        val target = selected ?: return@LaunchedEffect
+        try {
+            note = model.inspectReview(target)
+        } catch (e: java.io.IOException) {
+            failure = e.message ?: "Não foi possível ler o arquivo."
+        }
+    }
+    fun back() {
+        if (selected == null) dismiss()
+        else { selected = null; note = null; failure = null }
+    }
+    AlertDialog(
+        onDismissRequest = { back() },
+        title = { Text(if (selected == null) "Revisar vínculos" else "Conferir página") },
+        text = {
+            if (selected == null) {
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(targets.orEmpty(), key = { it.path }) { target ->
+                        TextButton(onClick = { selected = target }) {
+                            Text(target.path, Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(selected!!.path, fontWeight = FontWeight.Bold)
+                    failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    val current = note
+                    if (current == null && failure == null) CircularProgressIndicator()
+                    if (current != null) {
+                        Text(current.preview.ifBlank { "Página vazia" })
+                        val old = current.target.previous
+                        Text(when {
+                            old == null -> "Identidade incerta. Salvar uma cópia cria outra página nesta pasta. Os originais continuam em conflito até você separá-los no gerenciador de arquivos."
+                            !current.canReconnect -> "O conteúdo difere do registrado em $old. A reconexão foi bloqueada."
+                            old != current.target.path -> "O conteúdo coincide com $old. Reconecte apenas se você moveu essa página. Links antigos não serão reescritos."
+                            else -> "Reconecte apenas se esta for a mesma página após uma edição externa. Ela voltará a usar a identidade anterior."
+                        })
+                        if (current.canReconnect) {
+                            TextButton(onClick = { dismiss(); model.resolveIdentity(current, true) }) {
+                                Text("Reconectar página")
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            note?.let { current ->
+                TextButton(onClick = { dismiss(); model.resolveIdentity(current, false) }) {
+                    Text("Salvar cópia")
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = { back() }) { Text(if (selected == null) "Fechar" else "Voltar") } },
     )
 }
