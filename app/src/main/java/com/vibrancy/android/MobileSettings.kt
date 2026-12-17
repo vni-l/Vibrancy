@@ -19,16 +19,16 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun MobileSettings(
     state: NotesState,
-    location: String,
+    onStorage: () -> Unit,
     onBack: () -> Unit,
     onProfile: () -> Unit,
     onTheme: (Boolean) -> Unit,
     onImport: () -> Unit,
+    onRestore: () -> Unit,
     onExportPage: () -> Unit,
     onExportAll: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    var showLocation by rememberSaveable { mutableStateOf(false) }
     BackHandler(onBack = onBack)
     Scaffold(topBar = {
         TopAppBar(
@@ -59,11 +59,16 @@ internal fun MobileSettings(
                     )
                 }
                 SettingsSection("Aparência") {
+                    val selection = SegmentedButtonDefaults.colors(
+                        activeContainerColor = colors.secondaryContainer,
+                        activeContentColor = colors.onSecondaryContainer,
+                        activeBorderColor = colors.secondaryContainer,
+                    )
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        SegmentedButton(!state.dark, { onTheme(false) }, SegmentedButtonDefaults.itemShape(0, 2)) {
+                        SegmentedButton(!state.dark, { onTheme(false) }, SegmentedButtonDefaults.itemShape(0, 2), colors = selection) {
                             Text("Claro")
                         }
-                        SegmentedButton(state.dark, { onTheme(true) }, SegmentedButtonDefaults.itemShape(1, 2)) {
+                        SegmentedButton(state.dark, { onTheme(true) }, SegmentedButtonDefaults.itemShape(1, 2), colors = selection) {
                             Text("Escuro")
                         }
                     }
@@ -71,13 +76,18 @@ internal fun MobileSettings(
                 SettingsSection("Arquivos") {
                     SettingsAction("Importar Markdown", "Escolha um arquivo do dispositivo", enabled = !state.busy, onClick = onImport)
                     HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                    if (state.location != null) {
+                        SettingsAction("Restaurar coleção ZIP", "Conferir notas, pastas e imagens", enabled = !state.busy, onClick = onRestore)
+                        HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                    }
                     if (state.notes.isNotEmpty()) {
                         SettingsAction("Exportar uma nota", "Salvar uma cópia em Markdown", onClick = onExportPage)
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsAction("Exportar todas", "Criar um ZIP com notas e imagens", onClick = onExportAll)
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                     }
-                    SettingsAction("Local dos arquivos", "Ver onde as notas são armazenadas", onClick = { showLocation = true })
+                    SettingsAction("Armazenamento", state.location?.let { "$it · Acesso autorizado" } ?: "Migrar notas privadas",
+                        enabled = !state.busy && !state.indexing, onClick = onStorage)
                 }
                 Column(
                     Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
@@ -98,19 +108,7 @@ internal fun MobileSettings(
             }
         }
     }
-    if (showLocation) {
-        AlertDialog(
-            onDismissRequest = { showLocation = false },
-            title = { Text("Local dos arquivos") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(location)
-                    Text("O Android restringe o acesso a este diretório.")
-                }
-            },
-            confirmButton = { TextButton(onClick = { showLocation = false }) { Text("Fechar") } },
-        )
-    }
+
 }
 
 @Composable

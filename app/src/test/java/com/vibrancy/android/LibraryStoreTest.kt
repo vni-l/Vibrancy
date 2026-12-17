@@ -9,6 +9,30 @@ import java.nio.file.Files
 import java.util.UUID
 
 class LibraryStoreTest {
+    @Test fun wrappedCollectionExpandsInPlace() {
+        val raw = listOf("Vibrancy", "Vibrancy/Attachments", "Vibrancy/A", "Vibrancy/A/B",
+            "Vibrancy/A/B/C", "Vibrancy/D").filter(::isLibraryFolder).associateBy { UUID.randomUUID() }
+        val shown = raw.mapValues { libraryPath(it.value) }.entries.toList()
+        fun branch(path: String) = visibleBranch(shown, raw, raw.values.filter { "Vibrancy/$path".under(it) }.toSet()).map { it.value }
+        assertEquals(listOf("A", "D"), branch(""))
+        val siblings = listOf("A","A/B","A/B/E","A/C","A/C/F","D").associateBy { UUID.randomUUID() }
+        fun visible(vararg open: String) = visibleBranch(siblings.entries.toList(), siblings, open.toSet()).map { it.value }
+        assertEquals(siblings.values.toList(), visible("A", "A/B", "A/C"))
+        assertEquals(listOf("A","A/B","A/C","A/C/F","D"), visible("A", "A/C"))
+        assertEquals(listOf("A","D"), visible("D"))
+        assertEquals(listOf("A", "A/B", "D"), branch("A"))
+        assertEquals(listOf("A", "A/B", "A/B/C", "D"), branch("A/B"))
+    }
+
+    @Test fun libraryHidesOnlyRootAndTechnicalTree() {
+        val paths = listOf("", "attachments", "Attachments/import", "A", "A/attachments", "attachments-old")
+        assertEquals(listOf("A", "attachments-old"), paths.filter(::isLibraryFolder))
+        for (dark in listOf(true, false)) for (tone in BackgroundTone.entries) {
+            val selected = tone.scheme(dark).secondaryContainer
+            assertEquals(if (dark) BackgroundTone.Sand.day else BackgroundTone.Original.scheme(false).primary, selected)
+        }
+    }
+
     @get:Rule val temp = TemporaryFolder()
 
     @Test fun filingAndRemovingFoldersLeavesMarkdownAndNoteIdsIntact() {

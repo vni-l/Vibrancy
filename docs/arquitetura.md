@@ -21,7 +21,7 @@ As versões declaradas estão em [app/build.gradle.kts](../app/build.gradle.kts)
 1. **Abrir o aplicativo.** `MainActivity` configura a interface, registra os seletores Android e fornece o `NotesViewModel` a `VibrancyScreen`. O ViewModel expõe `NotesState` e coordena arquivos, índice e preferências.
 2. **Mostrar Recentes e Biblioteca.** O ViewModel consulta a primeira página do índice e reconcilia o catálogo com o disco em segundo plano. Recentes usa páginas de 15 e solicita a próxima quando restam cinco cartões. A Biblioteca usa os cabeçalhos disponíveis e os vínculos salvos em `library.properties`. A busca por conteúdo lê os corpos originais.
 3. **Abrir e editar uma nota.** O ViewModel lê o Markdown pelo ID. `EmbeddedEditor` organiza texto, tarefas e anexos. O campo mantém a seleção sobre o texto original, com mapeamento para a projeção formatada. O ViewModel mantém o rascunho, registra as ações do histórico e agenda o salvamento.
-4. **Salvar ou recuperar.** `DraftStore` mantém o checkpoint local. `NoteStore` confere a revisão e substitui o arquivo atomicamente. Depois da gravação, o ViewModel atualiza o cabeçalho e o índice. Se houver conflito, a interface oferece salvar uma cópia ou voltar à versão do disco.
+4. **Salvar ou recuperar.** `DraftStore` mantém o checkpoint local. `NoteStore` confere a revisão. O legado usa substituição atômica e o SAF usa temporário verificado, renomeação e recuperação. Depois da gravação, o ViewModel atualiza o cabeçalho e o índice. Se houver conflito, a interface oferece salvar uma cópia ou voltar à versão do disco.
 5. **Importar ou exportar.** A Activity abre o seletor do Storage Access Framework. O ViewModel coordena a leitura de Markdown ou a preparação da cópia individual e do ZIP. A exportação usa apenas as notas e os anexos de referência que consegue validar, com aviso quando o ZIP ficar parcial.
 
 ## Entrada, telas e estado
@@ -62,7 +62,9 @@ As versões declaradas estão em [app/build.gradle.kts](../app/build.gradle.kts)
 | --- | --- |
 | `Note.kt` | Modelo completo da nota, nome de exportação, codificação e decodificação Markdown. |
 | `NoteHeader.kt` | Cabeçalho leve com identidade, título, datas e revisão. Define a ordem e o tamanho de página de Recentes. |
-| `NoteStore.kt` | Leitura e escrita dos Markdown, datas auxiliares, revisão de arquivo e substituição atômica. |
+| `NoteStore.kt` | Entrada comum de persistência e implementação privada legada. |
+| `TreeStorage.kt` | Provedor local SAF, inventário, revisão, migração, anexos e substituição recuperável. |
+| `StorageSetup.kt` | Seleção e criação pelo seletor Android, migração explícita e recuperação de acesso. |
 | `DraftStore.kt` | Leitura e gravação do rascunho de recuperação. |
 | `NoteLibrary.kt` | Modelo de pastas e vínculos e persistência da organização local. |
 | `NoteIndex.kt` | SQLite privado reconstruível. Armazena cabeçalhos, carimbos e prévias e atende paginação, fixação e consulta por revisão. |
@@ -72,6 +74,28 @@ As versões declaradas estão em [app/build.gradle.kts](../app/build.gradle.kts)
 | `MarkdownTransfer.kt` | Validação e leitura de Markdown UTF-8 recebido pelo seletor. |
 | `NoteArchive.kt` | Montagem do ZIP de exportação e identificação de notas ilegíveis ou anexos ausentes. |
 | `AttachmentMaintenance.kt` | Identificação de JPEGs candidatos à limpeza, carência e nova verificação das referências antes de excluir. |
+
+### Biblioteca física da beta 0.13.9-b.4 (código 47)
+
+A beta incorpora os Labs 1 a 8. A árvore mantém a seleção separada das subpastas abertas. A apresentação omite o prefixo Vibrancy e os ramos attachments, preservando os caminhos físicos para operações de arquivo.
+
+A sessão SAF deriva a Biblioteca de `TreeStorage.initialLibrary()` a cada inventário. `selectedFolder` é o único destino contextual. Os caminhos internos são relativos à coleção. A seleção não provoca consultas. O movimento nativo é precedido pela verificação dos links dos Markdown e por um plano privado `move-<escopo>`. A abertura tenta concluir o plano com revisão por documento. Se o destino for ambíguo ou a revisão divergir, interrompe o ajuste. Não há transação global.
+
+`PortableLinks.kt` trata caminhos, escape de URL e mudanças em destinos locais reconhecidos. Na beta, `NoteEmbeds` reconhece imagens locais em linhas próprias. Na pasta compartilhada, o anexo mantém os bytes do arquivo validado. `Note.directory` e `headingBreak` também acompanham o rascunho. A versão 2 do índice inclui caminhos de imagens nas prévias.
+
+Na Lab.12 da b.4, `NoteEmbeds.kt` também projeta imagens locais entre trechos de texto e com espaços em linhas próprias. Os cartões conservam os intervalos no Markdown e respeitam trechos literais. A versão 3 do índice refaz somente as prévias derivadas e os cabeçalhos em cache. `imagePaths` resolve o destino relativo à nota e admite como segunda opção apenas `attachments/nome` na raiz da coleção quando a referência usa diretamente essa forma. A leitura consulta o inventário SAF fora da composição. A prévia de importação conta referências de imagem sem arquivo previsto na coleção após considerar conflitos. Essa verificação não decodifica as imagens nem altera os arquivos do ZIP.
+
+`CollectionZip.kt` aceita ZIP clássico com pastas, Markdown UTF-8 e imagens. Verifica o diretório central, rejeita caminhos inseguros e colisões, e confere CRC e SHA-256 por arquivo. Limites de 20 mil itens incluindo diretórios implícitos, 1 GiB por pacote e por conteúdo expandido, 8 MiB por nota e 16 MiB por imagem. A importação prepara uma cópia em cache, registra a operação no armazenamento privado e só adiciona arquivos. Não há garantia de snapshot contra escritores externos. O exportador compara inventários e passa a cópia pelo leitor antes de oferecê-la.
+
+A seção seguinte documenta a base b.4 anterior ao experimento.
+
+### Pasta ativa a partir da beta 0.13.9-b.4
+
+A preferência `storage` guarda a árvore concedida e, para criação, o ID da subpasta escolhida. A concessão de criação cobre o pai autorizado. A coleção começa na subpasta. A troca encerra a Activity anterior e abre uma sessão com índice, fixação, organização e checkpoint separados por pasta. A leitura recursiva usa uma projeção por diretório no provedor local do Android. O app consulta tamanho e data antes de preparar as prévias alteradas. Abertura e retorno à lista após sair do app permitem reconciliar o catálogo. Edições externas de mesmo tamanho e data podem escapar ao índice. O editor relê os bytes e protege a gravação com SHA-256.
+
+Os Markdown ficam na árvore compartilhada, com UUID quando disponível ou ID derivado do caminho. Movimentos físicos solicitados na Biblioteca gravam o vínculo do novo caminho. Renomeações externas podem alterar IDs. A Biblioteca inicial representa subpastas por caminho e mantém sua organização lógica privada depois disso. As imagens seguem `attachments/<uuid>.jpg` na raiz da coleção. A manutenção automática de anexos só opera no legado.
+
+O diário privado `replace-<escopo>` permite concluir ou desfazer uma troca interrompida. Se o original estiver ausente, o app tenta restaurar o backup. Em divergência, preserve ambos os arquivos fora da pasta antes de resolver o conflito. Não há garantia de atomicidade entre processos. O quadro abaixo descreve a origem legada e os dados locais. Na sessão SAF, os nomes de banco, biblioteca e rascunho recebem um sufixo por pasta.
 
 | Caminho privado | Conteúdo |
 | --- | --- |

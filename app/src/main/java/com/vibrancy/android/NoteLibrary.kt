@@ -8,6 +8,26 @@ import java.nio.file.Path
 import java.util.Properties
 import java.util.UUID
 
+// O prefixo da coleção pertence ao caminho físico, não ao rótulo.
+internal fun libraryPath(path: String): String =
+    if (path.substringBefore('/').equals("Vibrancy", true)) path.substringAfter('/', "") else path
+
+internal fun isLibraryFolder(path: String) =
+    libraryPath(path).isNotEmpty() && path.split('/').none { it.equals("attachments", true) }
+
+internal fun visibleBranch(folders: List<Map.Entry<UUID, String>>,
+                           physical: Map<UUID, String>, open: Set<String>): List<Map.Entry<UUID, String>> {
+    val children = folders.groupBy { if ('/' in it.value) physical.getValue(it.key).parentDir() else "" }
+    return buildList {
+        fun appendFolder(entry: Map.Entry<UUID, String>) {
+            add(entry)
+            val path = physical.getValue(entry.key)
+            if (path in open) children[path].orEmpty().forEach(::appendFolder)
+        }
+        children[""].orEmpty().forEach(::appendFolder)
+    }
+}
+
 /** Pastas referenciam IDs de notas. Mover uma nota não renomeia seu Markdown. */
 data class NoteLibrary(
     val folders: Map<UUID, String> = emptyMap(),

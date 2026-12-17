@@ -13,6 +13,27 @@ class RecentPreviewTest {
     private val colors = lightColorScheme()
     private val image = "![Imagem](attachments/00000000-0000-0000-0000-000000000001.jpg)"
 
+    @Test fun indexedPhotosMatchReaderAcrossNestedFoldersAndRepeatedLinks() {
+        val refs = listOf("../attachments/a%20b.jpg", "local.png", "local.png", "x.webp", "y.jpg")
+        val body = refs.joinToString("\n") { "![foto]($it)" }
+        val sections = EditorSectionIndex().parse(body)
+        val photos = IndexedPreview.decode(IndexedPreview.from(body).encode()).photos
+        assertEquals(refs, sections.mapNotNull { it.attachment?.embed?.path })
+        assertEquals(refs.distinct().take(3), photos.thumbnails.map { it.path })
+        assertEquals(1, photos.remaining)
+        assertEquals(listOf("attachments/a b.jpg", "p/local.png", "p/x.webp"),
+            photos.thumbnails.map { resolvePath("p/nota.md", requireNotNull(it.path)) })
+    }
+
+    @Test fun previewCacheKeysInvalidateOnChangeAndSkipUnknownStamps() {
+        val cache = AttachmentPreviews(java.io.File("synthetic"))
+        val target = cache.target("a", 1, 2)
+        assertNull(cache.target("a", 0, 2))
+        assertNull(cache.target("a", 1, 0))
+        assertEquals(4, setOf(target, cache.target("a", 2, 2), cache.target("a", 1, 3),
+            cache.target("b", 1, 2)).size)
+    }
+
     @Test fun normalCutoffRetainsClosingMarkupWithAnAttachmentLaterInTheNote() {
         val line = "**uma linha formatada**"
         val source = "$line\nmais texto\n$image"
@@ -40,7 +61,7 @@ class RecentPreviewTest {
         val random = Random(1391)
         val linkedNote = "[Nota vinculada](00000000-0000-0000-0000-000000000002.md)"
         val lines = listOf(
-            image, linkedNote, "- [ ] pendente", "- [x] concluída", "", " ",
+            image, "  $image  ", "a${image}b", "$image$image", "a\r\n$image\r", linkedNote, "- [ ] pendente", "- [x] concluída", "", " ",
             "antes do marcador", "**texto** e _emoji 😀_", "<u>formatado</u>",
             "um marcador malformado ![Imagem](arquivo)", "fim\r", "- [ ] tarefa\r",
             "texto\u2028- [ ] tarefa após separador Unicode", "x".repeat(1500),

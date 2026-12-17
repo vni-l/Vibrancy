@@ -19,6 +19,7 @@ internal data class FileStamp(val size: Long, val modified: Long, val dateModifi
 }
 
 internal fun NoteStore.stamp(id: UUID): FileStamp {
+    tree?.let { return it.entry(id).stamp }
     val attributes = Files.readAttributes(directory.resolve("$id.md"), BasicFileAttributes::class.java)
     val date = try {
         Files.getLastModifiedTime(directory.resolve(".$id.created")).to(TimeUnit.NANOSECONDS)
@@ -32,8 +33,8 @@ internal data class IndexRow(val header: NoteHeader, val stamp: FileStamp)
 internal data class PreparedRow(val row: IndexRow, val preview: IndexedPreview)
 
 /** Somente o banco em cacheDir é descartável. Nenhum método recebe caminhos de arquivos de notas. */
-internal class NoteIndex(context: Context) : SQLiteOpenHelper(
-    context, context.cacheDir.resolve("recent-notes.db").absolutePath, null, 1,
+internal class NoteIndex(context: Context, suffix: String = "") : SQLiteOpenHelper(
+    context, context.cacheDir.resolve("recent-notes$suffix.db").absolutePath, null, 3,
 ), CatalogIndex {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, updated INTEGER NOT NULL,

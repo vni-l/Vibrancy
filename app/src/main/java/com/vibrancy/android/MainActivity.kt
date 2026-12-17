@@ -1,6 +1,8 @@
 package com.vibrancy.android
 
 import android.os.Bundle
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -43,6 +45,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
+            val session by model.ui.collectAsStateWithLifecycle()
+            LaunchedEffect(session.restart) {
+                if (session.restart) {
+                    session.storageMessage?.let(::message)
+                    startActivity(android.content.Intent(this@MainActivity, MainActivity::class.java))
+                    finish()
+                }
+            }
             var partialName by rememberSaveable { mutableStateOf<String?>(null) }
             var warning by rememberSaveable { mutableStateOf("") }
             VibrancyScreen(
@@ -78,6 +88,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        model.resumeStorage()
     }
 
     override fun onStop() {

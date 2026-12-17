@@ -69,11 +69,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val light = lightColorScheme(
+    secondaryContainer = Color(0xFF52664D), onSecondaryContainer = Color(0xFFF8F8F5),
     primary = Color(0xFF52664D), background = Color(0xFFF8F8F5),
     surface = Color(0xFFF8F8F5), onSurface = Color(0xFF282923),
     surfaceContainer = Color(0xFFF1F2ED),
 )
 private val dark = darkColorScheme(
+    secondaryContainer = Color(0xFFF6EFE4), onSecondaryContainer = Color(0xFF29251F),
     primary = Color(0xFFB2C2A8), background = Color(0xFF1C1E1B),
     surface = Color(0xFF1C1E1B), onSurface = Color(0xFFE8E9E2),
     surfaceContainer = Color(0xFF292D27),
@@ -147,12 +149,29 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
         return
     }
 
+    if (draft == null && (state.storageSetup || state.storageFailure || (state.location == null && !state.legacy))) {
+        MaterialTheme(colorScheme = state.backgroundTone.scheme(state.dark)) {
+            if (state.storageSetup || state.storageFailure) StorageSetup(state, model)
+            else Surface(Modifier.fillMaxSize()) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (state.error == null) CircularProgressIndicator()
+                    else TextButton({ model.reload(restore = true) }) { Text("Tentar abrir novamente") }
+                }
+            }
+        }
+        return
+    }
+
+    val zipPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) model.importCollection(uri) }
+    fun chooseZip() = zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
     val pendingTip = when {
         state.homeTipPending -> HomeTip.NoteActions
         state.libraryTipPending -> HomeTip.Library
         else -> null
     }
-    val canShowTip = homeTip == null && draft == null && !state.busy && !settings
+    val canShowTip = state.transfer == null && !state.restoreOffer && homeTip == null && draft == null && !state.busy && !settings
     LaunchedEffect(pendingTip, canShowTip) {
         if (canShowTip && pendingTip != null) {
             homeTip = pendingTip
@@ -169,15 +188,42 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
         model.backFromNote()
     }
 
+    BackHandler(onLibrary && draft == null && !settings && state.selectedFolder != null) {
+        val parent = state.library.folders[state.selectedFolder]?.parentDir()
+        model.selectFolder(state.library.folders.entries.firstOrNull { it.value == parent }?.key)
+    }
     BackHandler(draft != null) { goBack() }
     MaterialTheme(colorScheme = remember(state.dark, state.backgroundTone) { state.backgroundTone.scheme(state.dark) }) {
+        if (state.restoreOffer && draft == null && !state.busy) {
+            AlertDialog(onDismissRequest = model::closeOffer,
+                title = { Text("Sua pasta está pronta") },
+                text = { Text("Use os arquivos de ${state.location} ou restaure uma coleção do Vibrancy. Você também pode fazer isso em Ajustes.") },
+                confirmButton = { TextButton({ model.closeOffer(); chooseZip() }) { Text("Restaurar ZIP") } },
+                dismissButton = { TextButton(model::closeOffer) { Text("Continuar") } })
+        }
+        state.transfer?.let { status ->
+            AlertDialog(onDismissRequest = model::closeTransfer,
+                title = { Text("Coleção ZIP") },
+                text = { Column {
+                    if (state.transferRunning) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(status)
+                } },
+                confirmButton = {
+                    if (state.confirmingZip) TextButton({ model.importCollection() }) { Text("Importar sem substituir") }
+                    else if (!state.transferRunning) TextButton(model::closeTransfer) { Text("OK") }
+                },
+                dismissButton = {
+                    if (state.confirmingZip || state.transferRunning) TextButton(model::closeTransfer) { Text("Cancelar") }
+                })
+        }
         if (settings && draft == null) {
             MobileSettings(
-                state = state, location = model.location,
+                state = state, onStorage = { settings = false; model.storageScreen(true) },
                 onBack = { settings = false },
                 onProfile = { editingWorkspace = true },
                 onTheme = model::theme,
                 onImport = { settings = false; importPage() },
+                onRestore = { settings = false; chooseZip() },
                 onExportPage = { selectingExport = true },
                 onExportAll = { export(null) },
             )
@@ -193,7 +239,7 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
                     actions = {
                         if (draft == null) {
                             IconButton(onClick = { focus.clearFocus(); settings = true }) {
-                                Icon(painterResource(R.drawable.ic_settings_desktop), contentDescription = "Ajustes")
+                                Icon(painterResource(R.drawable.ic_settings_desktop), contentDescription = "Ajustes", modifier = Modifier.size(23.dp))
                             }
                         }
                     },
@@ -213,7 +259,11 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
                         },
                         containerColor = if (state.dark) Color(0xFFC2D2B4) else Color(0xFF40583D),
                         contentColor = if (state.dark) Color(0xFF22331E) else Color(0xFFF8FBF3),
-                    ) { Text(if (onLibrary) "Nova pasta" else "Nova página") }
+                    ) { Text(when {
+                        !onLibrary -> "Nova página"
+                        state.location != null && state.selectedFolder != null -> "Nova subpasta"
+                        else -> "Nova pasta"
+                    }) }
                 }
             },
         ) { insets ->
@@ -326,7 +376,7 @@ private fun ColumnScope.NoteHome(
         previousPin = pin
     }
     val libraryList = rememberLazyListState()
-    var expandedFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    val expandedFolder = state.selectedFolder?.toString()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
@@ -348,11 +398,14 @@ private fun ColumnScope.NoteHome(
         color = colors.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(Modifier.padding(horizontal = 16.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(R.drawable.ic_search), null, Modifier.size(18.dp),
+                tint = colors.onSurfaceVariant.copy(alpha = .72f))
             PageField(
                 value = query, onChange = { text, _ -> onQueryChange(text) }, hint = "Buscar nas páginas", label = "Busca",
                 readOnly = false, singleLine = true, style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.onFocusChanged { searchFocused = it.isFocused },
+                modifier = Modifier.weight(1f).onFocusChanged { searchFocused = it.isFocused },
             )
         }
     }
@@ -409,7 +462,7 @@ private fun ColumnScope.NoteHome(
         } else {
             LibraryScreen(
                 state, results.orEmpty(), query.isNotBlank(), results == null, libraryList, expandedFolder,
-                onFolderExpanded = { expandedFolder = it }, creatingFolder = creatingFolder,
+                onFolderExpanded = { model.selectFolder(it?.let(java.util.UUID::fromString)) }, creatingFolder = creatingFolder,
                 closeCreate = closeCreate, model = model, open = open,
                 onActionsRequested = { focus.clearFocus(); keyboard?.hide() },
             )
@@ -495,7 +548,7 @@ private fun RecentNotes(
                 color = if (featured) colors.surfaceContainer else colors.surface,
             ) {
                 NoteCardContent(
-                    note, model, expanded = featured,
+                    note, model, expanded = featured, generation = state.imageGeneration,
                     label = if (pinned) "Fixado" else if (featured) "Continue de onde parou" else null,
                     modifier = Modifier.fillMaxWidth().combinedClickable(
                         enabled = !state.busy,
@@ -516,32 +569,17 @@ private fun RecentNotes(
     }
     if (selected != null) {
         val isPinned = selected.id == state.pinnedNoteId
-        Dialog(onDismissRequest = { spotlightId = null }) {
-            Surface(
-                modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = colors.surfaceContainer,
-            ) {
-                Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState())) {
-                    NoteCardContent(selected, model, expanded = true, label = if (isPinned) "Fixado" else null,
-                        showDetails = false)
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, bottom = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        TextButton(
-                            enabled = !state.busy,
-                            onClick = { deleteId = selected.id.toString(); spotlightId = null },
-                            colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
-                        ) { Text("Apagar nota") }
-                        Button(onClick = {
-                            model.pinNote(if (isPinned) null else selected.id)
-                            spotlightId = null
-                        }) {
-                            Text(if (isPinned) "Desafixar" else "Fixar")
-                        }
-                    }
-                }
+        NoteActionsDialog(selected, model, isPinned, { spotlightId = null }) {
+            TextButton(
+                enabled = !state.busy,
+                onClick = { deleteId = selected.id.toString(); spotlightId = null },
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+            ) { Text("Apagar nota") }
+            Button(onClick = {
+                model.pinNote(if (isPinned) null else selected.id)
+                spotlightId = null
+            }) {
+                Text(if (isPinned) "Desafixar" else "Fixar")
             }
         }
     }
@@ -573,6 +611,35 @@ internal fun DeleteNoteDialog(note: NoteHeader, busy: Boolean, onDismiss: () -> 
 }
 
 @Composable
+internal fun NoteActionsDialog(
+    selected: NoteHeader,
+    model: NotesViewModel,
+    isPinned: Boolean,
+    dismiss: () -> Unit,
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Dialog(onDismissRequest = dismiss) {
+        Surface(
+            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surfaceContainer,
+        ) {
+            Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState())) {
+                NoteCardContent(selected, model, expanded = true, label = if (isPinned) "Fixado" else null,
+                    showDetails = false)
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    actions()
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun NoteCardContent(
     note: NoteHeader,
     model: NotesViewModel,
@@ -580,6 +647,7 @@ private fun NoteCardContent(
     label: String?,
     modifier: Modifier = Modifier,
     showDetails: Boolean = true,
+    generation: Int = 0,
 ) {
     val colors = MaterialTheme.colorScheme
     val date = rememberNoteDate(note)
@@ -592,12 +660,15 @@ private fun NoteCardContent(
         if (label != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (label == "Fixado") {
+                    Icon(painterResource(R.drawable.ic_pin), null, Modifier.size(16.dp), tint = colors.primary)
+                }
                 Text(
                     label, Modifier.weight(1f),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (label == "Fixado") colors.primary else colors.onSurface.copy(alpha = 0.64f),
                 )
-                preview?.let { FeaturedPhotos(it.photos, model) }
+                preview?.let { FeaturedPhotos(it.photos, model, note.id, generation) }
             }
         }
         Text(

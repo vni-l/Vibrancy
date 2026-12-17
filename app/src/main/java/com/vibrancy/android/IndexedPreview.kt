@@ -69,6 +69,7 @@ internal data class IndexedPreview(
             for (image in photos.thumbnails) {
                 out.writeLong(image.id.mostSignificantBits)
                 out.writeLong(image.id.leastSignificantBits)
+                out.writeUTF(image.path.orEmpty())
             }
             out.writeByte(tasks.size)
             for (task in tasks) out.writeUTF(task)
@@ -110,7 +111,7 @@ internal data class IndexedPreview(
             val linked = excerpt(240)
             val remaining = input.readInt().also { require(it >= 0) }
             val photos = List(input.readUnsignedByte().also { require(it <= 3) }) {
-                NoteEmbed(EmbedKind.Image, UUID(input.readLong(), input.readLong()))
+                NoteEmbed(EmbedKind.Image, UUID(input.readLong(), input.readLong()), input.readUTF().ifEmpty { null })
             }
             val tasks = List(input.readUnsignedByte().also { require(it <= 3) }) { input.readUTF() }
             require(input.available() == 0)

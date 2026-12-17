@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
+import kotlinx.coroutines.flow.collectLatest
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -72,6 +73,24 @@ internal fun EmbeddedEditor(
     val sectionIndex = remember(draft.id) { EditorSectionIndex() }
     val sections = remember(draft.body) { sectionIndex.parse(draft.body) }
     val list = rememberLazyListState()
+    // One lazy item per section. Warm only nearby images, in scroll order.
+    if (!cursorVisible) LaunchedEffect(draft.id, sections, list) {
+        snapshotFlow {
+            val visible = list.layoutInfo.visibleItemsInfo
+            Triple(visible.firstOrNull()?.index, visible.lastOrNull()?.index, list.lastScrolledBackward)
+        }.collectLatest { (first, last, backwards) ->
+            if (first == null || last == null) return@collectLatest
+            val range = if (backwards) first - 1 downTo first - 8 else last + 1..last + 8
+            var loaded = 0
+            for (index in range) {
+                val embed = sections.getOrNull(index)?.attachment?.embed ?: continue
+                if (embed.kind != EmbedKind.Image) continue
+                val image = embed.copy(owner = draft.id)
+                if (model.cachedPhoto(image) == null) model.attachmentPreview(image, 2)
+                if (++loaded == 2) break
+            }
+        }
+    }
     var viewportHeight by remember { mutableIntStateOf(0) }
     var focusAt by remember { mutableStateOf<Int?>(null) }
     var viewingImage by remember(draft.id) { mutableStateOf<NoteEmbed?>(null) }
@@ -135,14 +154,16 @@ internal fun EmbeddedEditor(
                     val focusThisItem = focusItemVisible && index == focusIndex
                     MarkdownField(
                         text = source,
+                        linkTo = model::linkTo,
                         redoOffset = redoOffset?.takeIf { it in text.start..text.end }?.minus(text.start),
                         onChange = { replacement, cursor ->
                             val end = fieldStart + lastApplied.length
                             val body = model.ui.value.draft?.body
-                            val needsLeadingLine = index > 0 && replacement.isNotEmpty() &&
+                            val needsLeadingLine = index > 0 && fieldStart == body?.length && replacement.isNotEmpty() &&
                                 body?.getOrNull(fieldStart - 1) != '\n'
                             val needsTrailingLine = section.hasBlock && replacement.isNotEmpty() &&
-                                body?.getOrNull(end) != '\n'
+                                body?.getOrNull(end) != '\n' && body?.getOrNull(end) != '\r' &&
+                                (end == 0 || body?.getOrNull(end - 1) == '\n')
                             val withLeading = if (needsLeadingLine) "\n$replacement" else replacement
                             val safeReplacement = if (needsTrailingLine) "$withLeading\n" else withLeading
                             val caret = fieldStart + cursor + if (needsLeadingLine) 1 else 0
@@ -210,10 +231,11 @@ internal fun EmbeddedEditor(
                     section.attachment?.let { block ->
                         val original = draft.body.substring(block.start, block.end)
                         val linked = if (block.embed.kind == EmbedKind.Note) {
-                            notes.firstOrNull { it.id == block.embed.id }
+                            val id = model.linkedId(draft, block.embed)
+                            notes.firstOrNull { it.id == id }
                         } else null
                         AttachmentCard(
-                            block.embed, linked, model, !readOnly,
+                            block.embed.copy(owner = draft.id), linked, model, !readOnly,
                             onViewImage = showImage,
                             remove = { replace(block.start, block.end, original, "") },
                         )
@@ -385,15 +407,31 @@ private fun AttachmentCard(
     }
 }
 
+private data class PhotoLoad(val bitmap: Bitmap?, val loading: Boolean)
+
+@Composable
+private fun rememberPhoto(embed: NoteEmbed, model: NotesViewModel, thumbnail: Boolean, generation: Int): PhotoLoad =
+    key(embed, model, thumbnail, generation) {
+        val cached = remember { model.cachedPhoto(embed, thumbnail) }
+        if (cached != null) PhotoLoad(cached, false)
+        else produceState(PhotoLoad(null, true)) {
+            value = PhotoLoad(model.attachmentPreview(embed, if (thumbnail) 8 else 2), false)
+        }.value
+    }
+
 @Composable
 private fun EmbeddedPhoto(embed: NoteEmbed, model: NotesViewModel, modifier: Modifier = Modifier) {
-    val bitmap = rememberAttachment(embed, model, 2)
+    val ui by model.ui.collectAsState()
+    val photo = rememberPhoto(embed, model, false, ui.imageGeneration)
+    val bitmap = photo.bitmap
     var knownRatio by androidx.compose.runtime.saveable.rememberSaveable(embed.id.toString()) { mutableFloatStateOf(0f) }
     val ratio = bitmap?.let { it.width.toFloat() / it.height } ?: knownRatio
     SideEffect { if (ratio > 0f && knownRatio != ratio) knownRatio = ratio }
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         if (bitmap == null) {
-            if (ratio > 0f) Spacer(Modifier.width(minOf(maxWidth, 320.dp * ratio)).aspectRatio(ratio))
+            if (!photo.loading) Text("Imagem indisponível", modifier.padding(6.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else if (ratio > 0f) Spacer(Modifier.width(minOf(maxWidth, 320.dp * ratio)).aspectRatio(ratio))
             else Text("Foto anexada", modifier.padding(6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@BoxWithConstraints
         }
@@ -410,10 +448,10 @@ private fun EmbeddedPhoto(embed: NoteEmbed, model: NotesViewModel, modifier: Mod
 
 @Composable
 private fun ImagePreview(embed: NoteEmbed, model: NotesViewModel, close: () -> Unit) {
-    var bitmap by remember(embed.id) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(embed) { mutableStateOf(model.cachedPhoto(embed)) }
     var loading by remember(embed.id) { mutableStateOf(true) }
-    LaunchedEffect(embed.id) {
-        bitmap = model.attachmentPreview(embed.id, 1)
+    LaunchedEffect(embed) {
+        bitmap = model.attachmentPreview(embed, 1) ?: bitmap
         loading = false
     }
     Dialog(onDismissRequest = close) {
@@ -492,8 +530,8 @@ private fun LinkedNotePreview(
                         section.attachment?.embed?.let { embed ->
                             if (embed.kind == EmbedKind.Image) {
                                 EmbeddedPhoto(
-                                    embed, model, Modifier.clip(RoundedCornerShape(16.dp))
-                                        .clickable(role = Role.Button, onClickLabel = "Ver imagem") { onViewImage(embed) },
+                                    embed.copy(owner = note.id), model, Modifier.clip(RoundedCornerShape(16.dp))
+                                        .clickable(role = Role.Button, onClickLabel = "Ver imagem") { onViewImage(embed.copy(owner = note.id)) },
                                 )
                             } else {
                                 Text("Nota vinculada", color = colors.primary, style = MaterialTheme.typography.labelMedium)
@@ -511,15 +549,14 @@ private fun LinkedNotePreview(
 }
 
 @Composable
-internal fun FeaturedPhotos(photos: PhotoSummary, model: NotesViewModel) {
+internal fun FeaturedPhotos(photos: PhotoSummary, model: NotesViewModel, owner: java.util.UUID, generation: Int) {
     if (photos.thumbnails.isEmpty()) return
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (image in photos.thumbnails) key(image.id) {
-            val bitmap by produceState<Bitmap?>(null, image.id, model) {
-                value = model.featuredThumbnail(image.id)
-            }
-            bitmap?.let { thumbnail ->
-                Surface(Modifier.size(32.dp), shape = RoundedCornerShape(8.dp)) {
+        for (image in photos.thumbnails) key(image, owner, generation) {
+            val source = remember { image.copy(owner = owner) }
+            val photo = rememberPhoto(source, model, true, generation)
+            if (photo.loading || photo.bitmap != null) Surface(Modifier.size(32.dp), shape = RoundedCornerShape(8.dp)) {
+                photo.bitmap?.let { thumbnail ->
                     Image(remember(thumbnail) { thumbnail.asImageBitmap() }, contentDescription = null,
                         modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
@@ -534,12 +571,4 @@ internal fun FeaturedPhotos(photos: PhotoSummary, model: NotesViewModel) {
             )
         }
     }
-}
-
-@Composable
-private fun rememberAttachment(embed: NoteEmbed, model: NotesViewModel, sampleSize: Int): Bitmap? {
-    val bitmap by produceState<Bitmap?>(null, embed.id, sampleSize) {
-        value = model.attachmentPreview(embed.id, sampleSize)
-    }
-    return bitmap
 }

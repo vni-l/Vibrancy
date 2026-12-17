@@ -21,6 +21,18 @@ internal data class CatalogScan(
 
 /** A enumeração deve terminar antes de considerar ausências. Uma falha de stat não confirma exclusão. */
 internal fun NoteStore.scan(cached: Map<UUID, IndexRow>, pin: UUID?): CatalogScan {
+    tree?.let { storage ->
+        val inventory = storage.inventory()
+        val known = mutableListOf<NoteHeader>()
+        val changed = mutableListOf<Pair<UUID, FileStamp>>()
+        for ((id, stamp) in inventory) {
+            val row = cached[id]
+            if (stamp.modified > 0 && row?.stamp == stamp) known += row.header else changed += id to stamp
+        }
+        changed.sortWith(compareByDescending<Pair<UUID, FileStamp>> { it.first == pin }
+            .thenByDescending { it.second.updatedAt }.thenBy { it.first })
+        return CatalogScan(known.sortedWith(recentOrder), changed, cached.keys.filterNot(inventory::containsKey), 0)
+    }
     Files.createDirectories(directory)
     val seen = mutableSetOf<UUID>()
     val known = mutableListOf<NoteHeader>()
@@ -154,7 +166,7 @@ internal suspend fun NoteStore.reconcile(
     writes.withLock {
         val absent = scan.absent.filterNot { it in edits }
         withContext(Dispatchers.IO) {
-            for (id in absent) if (Files.notExists(directory.resolve("$id.md"))) index.remove(id)
+            for (id in absent) if (tree != null || Files.notExists(directory.resolve("$id.md"))) index.remove(id)
         }
     }
     return unreadable

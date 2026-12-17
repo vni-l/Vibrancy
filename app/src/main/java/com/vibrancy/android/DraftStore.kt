@@ -11,13 +11,15 @@ internal class DraftStore(private val path: Path) {
     private var protectedNote: Note? = null
 
     fun write(note: Note) {
-        if (!note.hasContent) {
+        if (!note.hasContent && note.revision == null) {
             clear()
             return
         }
         if (protectedNote == note) return
         val metadata = "${note.revision.orEmpty()} ${note.createdAt?.toString().orEmpty()}"
-        val content = "${note.id}\n$metadata\n${Markdown.encode(note)}"
+        fun encode(value: String) = java.util.Base64.getEncoder().encodeToString(value.toByteArray())
+        val layout = encode(note.directory) + ":" + (note.headingBreak?.let(::encode) ?: "-")
+        val content = "${note.id}\n$metadata $layout\n${Markdown.encode(note)}"
         writeAtomically(path, content.toByteArray(Charsets.UTF_8))
         protectedNote = note
     }
@@ -25,7 +27,7 @@ internal class DraftStore(private val path: Path) {
     // O novo ID é protegido no checkpoint antes de salvar a cópia de um conflito.
     fun fork(note: Note): Note {
         require(note.hasContent)
-        val copy = Note(title = note.title, body = note.body, createdAt = System.currentTimeMillis())
+        val copy = note.copy(id = UUID.randomUUID(), revision = null, updatedAt = 0, createdAt = System.currentTimeMillis())
         write(copy)
         return copy
     }
@@ -44,10 +46,15 @@ internal class DraftStore(private val path: Path) {
             throw IOException("Identificador do rascunho inválido.", error)
         }
         val revision = fields[1].substringBefore(' ')
-        val createdAt = fields[1].substringAfter(' ', "").toLongOrNull()
+        val createdAt = fields[1].substringAfter(' ', "").substringBefore(' ').toLongOrNull()
+        val layout = fields[1].split(' ', limit = 3).getOrNull(2)
+        fun decode(value: String) = try { String(java.util.Base64.getDecoder().decode(value), Charsets.UTF_8) }
+            catch (e: IllegalArgumentException) { throw IOException("Rascunho inválido.", e) }
         return Markdown.decode(id, fields[2], 0, revision).copy(
             revision = revision.ifEmpty { null },
             createdAt = createdAt,
+            directory = layout?.substringBefore(':')?.let(::decode).orEmpty(),
+            headingBreak = if (layout == null) "\n\n" else layout.substringAfter(':').takeUnless { it == "-" }?.let(::decode),
         )
     }
 

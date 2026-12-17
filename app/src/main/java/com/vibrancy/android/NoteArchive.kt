@@ -13,6 +13,7 @@ private val imagePath = Regex("""attachments/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4
 
 /** Copia os bytes dos Markdown para o ZIP e contabiliza ausências para confirmar a cópia parcial. */
 internal fun prepareArchive(output: Path, store: NoteStore, attachments: Path): ArchiveResult {
+    store.tree?.let { return exportTree(output, it) }
     val listing = store.list()
     var missing = 0
     replaceAtomically(output) { temporary ->

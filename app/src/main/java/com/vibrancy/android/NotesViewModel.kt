@@ -26,6 +26,14 @@ import java.io.IOException
 import java.util.UUID
 
 data class NotesState(
+    val folderColors: Map<String, String> = emptyMap(),
+    val location: String? = null,
+    val storageSetup: Boolean = false,
+    val storageFailure: Boolean = false,
+    val storageBusy: Boolean = false,
+    val storageMessage: String? = null,
+    val legacy: Boolean = false,
+    val restart: Boolean = false,
     val indexing: Boolean = true,
     val notes: List<NoteHeader> = emptyList(),
     val draft: Note? = null,
@@ -49,19 +57,32 @@ data class NotesState(
     val pinnedNoteId: UUID? = null,
     val library: NoteLibrary = NoteLibrary(),
     val libraryReadable: Boolean = true,
+    val selectedFolder: UUID? = null,
+    val restoreOffer: Boolean = false,
+    val transfer: String? = null,
+    val confirmingZip: Boolean = false,
+    val transferRunning: Boolean = false,
+    val imageGeneration: Int = 0,
 )
 
 class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
-    private val store = NoteStore(app.filesDir.resolve("notes").toPath())
-    private val libraryStore = LibraryStore(app.filesDir.resolve("library.properties").toPath())
-    private val drafts = DraftStore(app.filesDir.resolve("pending-note").toPath())
+    private val storage = app.getSharedPreferences("storage", 0)
+    private val active = storage.getString("tree", null)?.let {
+        TreeStorage(app, Uri.parse(it)).apply { baseId = storage.getString("base", null) }
+    }
+    private val suffix = active?.let { "-${it.scope}" }.orEmpty()
+    private val store = NoteStore(app.filesDir.resolve("notes").toPath()).apply { tree = active }
+    private val libraryStore = LibraryStore(app.filesDir.resolve("library$suffix.properties").toPath())
+    private val drafts = DraftStore(app.filesDir.resolve("pending-note$suffix").toPath())
     private val exportFile = app.filesDir.resolve("pending-export").toPath()
+    private val iconPreferences = app.getSharedPreferences("folder-icons$suffix", 0)
     private val preferences = app.getSharedPreferences("appearance", 0)
     private val notePreferences = app.getSharedPreferences("notes", 0)
     private val attachments = app.filesDir.resolve("attachments")
     private val photoPath = app.filesDir.resolve("workspace-photo.jpg").toPath()
     private val state = MutableStateFlow(
         NotesState(
+            folderColors = iconPreferences.all.mapValues { it.value.toString() },
             dark = preferences.getBoolean("dark", false),
             backgroundTone = preferences.getString("backgroundTone", null).let { key ->
                 BackgroundTone.entries.firstOrNull { it.name == key } ?: BackgroundTone.Original
@@ -70,13 +91,13 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
             workspaceReady = preferences.getBoolean("workspaceReady", false),
             homeTipPending = preferences.getBoolean("homeTipPending", false),
             libraryTipPending = preferences.getBoolean("libraryTipPending", false),
-            pinnedNoteId = notePreferences.getString("pinnedNoteId", null)?.let {
+            pinnedNoteId = notePreferences.getString("pinnedNoteId$suffix", null)?.let {
                 runCatching { UUID.fromString(it) }.getOrNull()
             },
         ),
     )
     val ui = state.asStateFlow()
-    private val index = NoteIndex(app)
+    private val index = NoteIndex(app, suffix)
     internal val recentPreviews = RecentPreviewCache(load = ::loadPreview)
     // Main-thread overlay of confirmed edits during this scan, including deletion tombstones.
     private var scanEdits: MutableMap<UUID, NoteHeader?>? = null
@@ -86,11 +107,10 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
     private val pendingPreviews = mutableMapOf<UUID, Job>()
     private val imageLocks = Array(8) { Mutex() }
     private val decodeSlots = kotlinx.coroutines.sync.Semaphore(2)
-    private data class ThumbnailKey(val id: UUID, val modifiedAt: Long, val length: Long)
-    private val featuredThumbnails = object : LruCache<ThumbnailKey, Bitmap>(2 * 1024 * 1024) {
-        override fun sizeOf(key: ThumbnailKey, value: Bitmap): Int = value.allocationByteCount
-    }
-    val location get() = store.directory.toString()
+    private val diskPhotos = AttachmentPreviews(app.cacheDir.resolve("photo-previews"))
+    private val photoWriter = Dispatchers.IO.limitedParallelism(1)
+    private val pendingPhotoWrites = kotlinx.coroutines.sync.Semaphore(2)
+
     // Serializa alterações de notas, checkpoints, biblioteca, importação e manutenção de fotos.
     private val writes = Mutex()
     private val editHistory = EditHistory()
@@ -103,6 +123,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
     private var lastPhotoScan: Long? = null
 
     private fun schedulePhotoMaintenance() {
+        if (active != null) return
         if (photoMaintenance?.isActive == true || lastPhotoScan?.let { android.os.SystemClock.elapsedRealtime() - it < 60_000 } == true) return
         photoMaintenance = viewModelScope.launch {
             delay(10_000)
@@ -130,27 +151,169 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var reconcileOnClose = false
+
+    fun resumeStorage() {
+        val current = state.value
+        if (active != null && current.draft != null) {
+            reconcileOnClose = true
+            val draft = current.draft
+            if (draft.revision != null && !current.busy && !current.dirty) viewModelScope.launch {
+                writes.withLock {
+                    val disk = readNote(draft.id)
+                    if (state.value.draft == draft && disk?.revision != draft.revision) {
+                        state.update { it.copy(error = "O arquivo mudou ou ficou indisponível. Volte à lista para reler a pasta.") }
+                    }
+                }
+            }
+        }
+        if (active != null && !current.storageSetup && !current.storageBusy && !current.busy &&
+            !current.storageFailure && current.transfer == null && current.draft == null && !current.restart) reload()
+    }
+
+    fun storageScreen(show: Boolean) {
+        if (state.value.storageBusy) return
+        if (!show && active == null && state.value.legacy) storage.edit().putBoolean("later", true).apply()
+        state.update { it.copy(storageSetup = show, storageMessage = null) }
+    }
+
+    fun selectTree(uri: Uri?, flags: Int, name: String?, migrate: Boolean) {
+        if (uri == null) {
+            state.update { it.copy(storageMessage = "Seleção cancelada. Nenhum arquivo foi movido.") }
+            return
+        }
+        if (state.value.storageBusy || state.value.draft != null) return
+        state.update { it.copy(storageBusy = true, storageMessage = if (migrate) "Copiando e conferindo arquivos…" else "Verificando pasta…") }
+        viewModelScope.launch {
+            try {
+                scanJob?.join()
+                val result = writes.withLock {
+                    withContext(Dispatchers.IO) {
+                        documentIO {
+                            val candidate = TreeStorage(app, uri)
+                            try {
+                                val chosen = candidate.authorize(flags, name)
+                                chosen.refresh()
+                                val count = if (migrate && active == null) {
+                                    val library = libraryStore.load()
+                                    val total = chosen.migrate(store.directory, attachments.toPath(), library)
+                                    val pin = state.value.pinnedNoteId
+                                    notePreferences.edit().putString("pinnedNoteId-${chosen.scope}", pin?.toString()).commit()
+                                    total
+                                } else null
+                                if (!storage.edit().putString("tree", uri.toString()).putString("base", chosen.baseId)
+                                    .putBoolean("offer", active == null && count == null).commit())
+                                    throw IOException("Não foi possível registrar a pasta.")
+                                if (active != null && active.tree != uri) active.release()
+                                if (count == null) "Pasta ${chosen.label} · ${chosen.inventory().size} nota(s)"
+                                else "$count arquivo(s) conferido(s). Originais privados preservados."
+                            } catch (error: Exception) {
+                                if (active?.tree != uri) candidate.release()
+                                throw error
+                            }
+                        }
+                    }
+                }
+                state.update { it.copy(restart = true, storageMessage = result) }
+            } catch (error: IOException) {
+                state.update { it.copy(storageBusy = false, storageMessage = error.message ?: "Falha ao validar a pasta.") }
+            }
+        }
+    }
+
     fun pinNote(id: UUID?) {
         if (id != null && state.value.notes.none { it.id == id }) return
-        notePreferences.edit().putString("pinnedNoteId", id?.toString()).apply()
+        notePreferences.edit().putString("pinnedNoteId$suffix", id?.toString()).apply()
         state.update { it.copy(pinnedNoteId = id) }
     }
 
-    fun createFolder(name: String, saved: (UUID) -> Unit) {
-        val id = UUID.randomUUID()
-        updateLibrary({ it.addFolder(name, id) }) { saved(id) }
+    fun selectFolder(id: UUID?) {
+        state.update { it.copy(selectedFolder = id?.takeIf(it.library.folders::containsKey)) }
+    }
+
+    private fun physicalChange(saved: () -> Unit, reconcile: Boolean = false, action: TreeStorage.() -> Unit) {
+        val tree = active ?: return
+        if (state.value.busy || state.value.draft != null) return
+        state.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            try {
+                scanJob?.join()
+                val library = writes.withLock {
+                    withContext(Dispatchers.IO) { tree.action(); tree.initialLibrary() }
+                }
+                state.update { it.copy(library = library, selectedFolder = it.selectedFolder?.takeIf(library.folders::containsKey), error = null) }
+                saved()
+                if (reconcile) reload(refreshTree = false)
+            } catch (e: IOException) {
+                state.update { it.copy(error = e.message ?: "Não foi possível alterar a pasta.") }
+            } finally {
+                if (scanJob?.isActive != true) state.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    fun createFolder(name: String, parent: UUID?, saved: (UUID) -> Unit) {
+        if (active != null) {
+            val prefix = if (parent == null) "" else state.value.library.folders[parent] ?: return
+            if ('/' in name) return
+            val path = prefix.child(name.trim())
+            physicalChange({ saved(UUID.nameUUIDFromBytes(path.toByteArray())) }) { newFolder(path) }
+        } else {
+            val id = UUID.randomUUID()
+            updateLibrary({ it.addFolder(name, id) }, { saved(id) })
+        }
     }
 
     fun moveNote(note: UUID, folder: UUID?, saved: () -> Unit) {
-        if (state.value.notes.none { it.id == note }) return
-        updateLibrary({ it.move(note, folder) }, saved)
+        if (active == null) return updateLibrary({ it.move(note, folder) }, saved)
+        val header = state.value.notes.firstOrNull { it.id == note } ?: return
+        val from = active.paths[note] ?: return
+        val dest = if (folder == null) "" else state.value.library.folders[folder] ?: return
+        physicalChange(saved, true) { relocate(from, dest.child(from.substringAfterLast('/')), header) }
+    }
+
+    fun setFolderColor(id: UUID, color: String?) {
+        val path = state.value.library.folders[id] ?: return
+        iconPreferences.edit().putString(path, color).apply()
+        state.update { it.copy(folderColors = iconPreferences.all.mapValues { entry -> entry.value.toString() }) }
+    }
+
+    private fun relocateColors(from: String, to: String?) {
+        val affected = state.value.folderColors.filterKeys { it.under(from) }
+        if (affected.isEmpty()) return
+        val edit = iconPreferences.edit()
+        affected.forEach { (path, color) ->
+            edit.remove(path)
+            if (to != null) edit.putString(to + path.removePrefix(from), color)
+        }
+        edit.apply()
+        state.update { it.copy(folderColors = iconPreferences.all.mapValues { entry -> entry.value.toString() }) }
+    }
+
+    fun relocateFolder(folder: UUID, to: String, saved: () -> Unit) {
+        if (!isLibraryFolder(to)) {
+            state.update { it.copy(error = "Nome reservado pelo Vibrancy.") }
+            return
+        }
+        val from = state.value.library.folders[folder] ?: return
+        physicalChange({
+            relocateColors(from, to)
+            selectFolder(UUID.nameUUIDFromBytes(to.toByteArray()))
+            saved()
+        }, true) { relocate(from, to) }
     }
 
     fun removeFolder(folder: UUID, saved: () -> Unit) {
-        updateLibrary({ it.removeFolder(folder) }, saved)
+        val path = state.value.library.folders[folder] ?: return
+        val removed = { relocateColors(path, null); saved() }
+        if (active == null) return updateLibrary({ it.removeFolder(folder) }, removed)
+        physicalChange(removed) { removeEmpty(path) }
     }
 
-    private fun updateLibrary(change: (NoteLibrary) -> NoteLibrary, saved: () -> Unit) {
+    private fun updateLibrary(
+        change: (NoteLibrary) -> NoteLibrary,
+        saved: () -> Unit,
+    ) {
         val current = state.value
         if (current.busy || current.draft != null || !current.libraryReadable) return
         state.update { it.copy(busy = true) }
@@ -204,7 +367,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         removeFromIndex(id)
         val before = state.value
         val cleaned = before.library.move(id, null)
-        if (before.libraryReadable && cleaned != before.library) {
+        if (active == null && before.libraryReadable && cleaned != before.library) {
             try {
                 withContext(Dispatchers.IO) { libraryStore.save(cleaned) }
             } catch (_: IOException) {
@@ -217,43 +380,113 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal fun linkTo(id: UUID): NoteEmbed {
+        val draft = state.value.draft
+        val target = active?.paths?.get(id)
+        return NoteEmbed(EmbedKind.Note, id, if (draft == null || target == null) null else
+            relativePath(draft.directory.child("note.md"), target))
+    }
+
+    internal fun linkedId(draft: Note, embed: NoteEmbed): UUID? {
+        val tree = active ?: return embed.id
+        val target = resolvePath(draft.directory.child("note.md"), embed.path ?: "${embed.id}.md") ?: return null
+        return tree.ids[target] ?: embed.id.takeIf { embed.path == null && it in tree.paths }
+    }
+
     internal fun importAttachment(uri: Uri, completed: (NoteEmbed?) -> Unit) {
+        val draft = state.value.draft ?: return
         viewModelScope.launch {
-            val id = java.util.UUID.randomUUID()
+            val id = UUID.randomUUID()
             val saved = try {
                 writes.withLock {
                     withContext(Dispatchers.IO) {
-                        storeWorkspacePhoto(app.contentResolver, uri, attachments.resolve("$id.jpg").toPath(), maxSize = 1200)
+                        if (active == null) {
+                            storeWorkspacePhoto(app.contentResolver, uri, attachments.resolve("$id.jpg").toPath(), maxSize = 1200)
+                            NoteEmbed(EmbedKind.Image, id)
+                        } else documentIO {
+                            val raw = app.contentResolver.openInputStream(uri)?.use { it.boundedBytes(imageLimit) }
+                                ?: throw IOException("Imagem indisponível.")
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+                            val ext = bounds.outMimeType?.substringAfter('/')?.replace("jpeg", "jpg")
+                            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || !("a.$ext").isImagePath())
+                                throw IOException("Formato de imagem inválido.")
+                            val name = "$id.$ext"
+                            active.addImage(name, raw)
+                            NoteEmbed(EmbedKind.Image, id, relativePath(draft.directory.child("note.md"), "attachments/$name"))
+                        }
                     }
                 }
-                NoteEmbed(EmbedKind.Image, id)
-            } catch (_: IOException) {
-                null
-            } catch (_: SecurityException) {
-                null
-            } catch (_: IllegalArgumentException) {
-                null
+            } catch (_: IOException) { null }
+              catch (_: SecurityException) { null }
+              catch (_: IllegalArgumentException) { null }
+            if (saved != null && active != null) {
+                launch { attachmentPreview(saved.copy(owner = draft.id), 2) }
             }
             completed(saved)
         }
     }
 
-    suspend fun attachmentPreview(id: UUID, sampleSize: Int): Bitmap? = withContext(Dispatchers.IO) {
-        imageLocks[Math.floorMod(id.hashCode(), imageLocks.size)].withLock {
-            val file = attachments.resolve("$id.jpg")
-            val length = file.length()
-            if (length == 0L) return@withLock null
-            val key = ThumbnailKey(id, file.lastModified(), length)
-            if (sampleSize == 8) featuredThumbnails.get(key)?.let { return@withLock it }
-            val bitmap = decodeSlots.withPermit {
-                BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+    private data class InlineKey(val paths: ImagePaths, val generation: Int)
+    private fun photoCache(mib: Int) = object : LruCache<InlineKey, Bitmap>(mib * 1024 * 1024) {
+        override fun sizeOf(key: InlineKey, value: Bitmap) = value.allocationByteCount
+    }
+    private val inlinePhotos = photoCache(16)
+    private val featuredThumbnails = photoCache(2)
+
+    private fun inlineKey(embed: NoteEmbed): InlineKey? {
+        val current = state.value
+        val draft = current.draft
+        val source = active?.paths?.get(embed.owner ?: draft?.id)
+            ?: draft?.directory.orEmpty().child("note.md")
+        val ref = embed.reference
+        val path = if (active == null) ImagePaths("${embed.id}.jpg") else imagePaths(source, ref) ?: return null
+        return InlineKey(path, current.imageGeneration)
+    }
+
+    internal fun cachedPhoto(embed: NoteEmbed, thumbnail: Boolean = false): Bitmap? {
+        val key = inlineKey(embed) ?: return null
+        return if (thumbnail) featuredThumbnails.get(key) ?: inlinePhotos.get(key) else inlinePhotos.get(key)
+    }
+
+    internal suspend fun attachmentPreview(embed: NoteEmbed, sampleSize: Int): Bitmap? = withContext(Dispatchers.IO) {
+        val key = inlineKey(embed) ?: return@withContext null
+        val thumbnail = sampleSize == 8
+        val full = sampleSize == 1
+        imageLocks[Math.floorMod(embed.id.hashCode(), imageLocks.size)].withLock {
+            if (!full) {
+                if (thumbnail) featuredThumbnails.get(key)?.let { return@withLock it }
+                inlinePhotos.get(key)?.let { return@withLock it }
             }
-            if (sampleSize == 8 && bitmap != null) featuredThumbnails.put(key, bitmap)
+            val file = attachments.resolve("${embed.id}.jpg")
+            val entry = active?.let { key.paths.find(it::lookup) }
+            if (active != null && (entry == null || entry.directory)) return@withLock null
+            val target = if (full || entry == null) null else
+                diskPhotos.target("$suffix/${entry.uri}/${entry.path}", entry.stamp.modified, entry.stamp.size)
+            val bitmap = decodeSlots.withPermit {
+                if (active == null) return@withPermit BitmapFactory.decodeFile(file.path,
+                    BitmapFactory.Options().apply { inSampleSize = sampleSize })
+                if (target != null) diskPhotos.read(target, thumbnail)?.let { return@withPermit it }
+                val decoded = try {
+                    documentIO {
+                        diskPhotos.decode(full) { active.stream(requireNotNull(entry)) }
+                    }
+                } catch (_: IOException) { null } ?: return@withPermit null
+                if (full) return@withPermit decoded
+                if (thumbnail) inlinePhotos.put(key, decoded)
+                if (target != null && pendingPhotoWrites.tryAcquire()) {
+                    viewModelScope.launch(photoWriter) {
+                        try { diskPhotos.write(target, decoded) } finally { pendingPhotoWrites.release() }
+                    }
+                }
+                if (thumbnail) decoded.fitPreview(160) else decoded
+            }
+            if (!full && bitmap != null) {
+                if (thumbnail) featuredThumbnails.put(key, bitmap) else inlinePhotos.put(key, bitmap)
+            }
             bitmap
         }
     }
-
-    internal suspend fun featuredThumbnail(id: UUID): Bitmap? = attachmentPreview(id, 8)
 
     fun saveWorkspace(name: String, tone: BackgroundTone) {
         val label = name.trim().ifEmpty { "Meu perfil" }
@@ -286,10 +519,11 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         state.update { it.copy(libraryTipPending = false) }
     }
 
-    fun newPage(): UUID? {
+    fun newPage(folder: UUID? = null): UUID? {
         val current = state.value
         if (current.busy || current.draft != null) return null
-        val page = Note(createdAt = System.currentTimeMillis())
+        val directory = if (folder == null || active == null) "" else current.library.folders[folder] ?: return null
+        val page = Note(createdAt = System.currentTimeMillis(), directory = directory)
         if (preferences.getBoolean("firstEditorTipPending", false)) {
             val trackedId = preferences.getString("firstEditorTipPage", null)
             // An empty page abandoned before its first edit has no file to reopen.
@@ -357,7 +591,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         store.stamp(row.header.id) == row.stamp
     } catch (_: IOException) { false }
 
-    fun reload(restore: Boolean = false) {
+    fun reload(restore: Boolean = false, refreshTree: Boolean = true) {
         if (scanJob?.isActive == true) return
         scanJob = viewModelScope.launch {
             val edits = mutableMapOf<UUID, NoteHeader?>()
@@ -365,6 +599,19 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
             state.update { it.copy(busy = true, indexing = true, error = null) }
             var initializing = true
             try {
+                if (active != null) {
+                    val physical = withContext(Dispatchers.IO) {
+                        if (refreshTree) active.refresh()
+                        featuredThumbnails.evictAll()
+                        inlinePhotos.evictAll()
+                        active.initialLibrary()
+                    }
+                    state.update { it.copy(location = active.label, storageFailure = false, storageSetup = false,
+                        library = physical, selectedFolder = it.selectedFolder?.takeIf(physical.folders::containsKey),
+                        restoreOffer = storage.getBoolean("offer", false), imageGeneration = it.imageGeneration + 1,
+                        transfer = it.transfer ?: if (storage.getBoolean("import$suffix", false))
+                            "Importação interrompida. Confira os arquivos e selecione o ZIP novamente para completar." else null) }
+                }
                 val pin = state.value.pinnedNoteId
                 val (first, cursor) = withContext(Dispatchers.IO) {
                     val rows = index.firstPage(pin)
@@ -380,7 +627,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                 } else null
                 state.update { it.copy(notes = pinned?.let { first.withHeader(it.row.header) } ?: first) }
                 val library = withContext(Dispatchers.IO) {
-                    try { libraryStore.load() } catch (_: IOException) { null }
+                    try { if (active != null) state.value.library else libraryStore.load() } catch (_: IOException) { null }
                 }
                 if (restore) restoreCheckpoint()
                 state.update { it.copy(library = library ?: NoteLibrary(), libraryReadable = library != null, busy = false) }
@@ -389,12 +636,17 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                     warmCursor = null
                     state.update { it.copy(notes = notes, unreadable = failures) }
                 }
-                if (restore && unreadable == 0) writes.withLock { cleanupMissingOrganization() }
+                if (active == null && restore) {
+                    val legacy = state.value.notes.isNotEmpty() || unreadable > 0 || library?.folders?.isNotEmpty() == true
+                    state.update { it.copy(legacy = legacy, storageSetup = !legacy || !storage.getBoolean("later", false)) }
+                }
+                if (active == null && restore && unreadable == 0) writes.withLock { cleanupMissingOrganization() }
                 schedulePhotoMaintenance()
             } catch (error: java.nio.file.DirectoryIteratorException) {
                 state.update { it.copy(error = "Não foi possível listar as páginas.") }
             } catch (error: IOException) {
-                state.update { it.copy(error = "Não foi possível abrir as páginas. ${error.message.orEmpty()}") }
+                val message = "Não foi possível abrir as páginas. ${error.message.orEmpty()}"
+                state.update { it.copy(error = message, storageFailure = active != null, storageMessage = message) }
             } finally {
                 if (scanEdits === edits) {
                     warmCursor = null
@@ -435,7 +687,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
     private suspend fun restoreCheckpoint() {
         val pending = withContext(Dispatchers.IO) { drafts.read() } ?: return
         val saved = readNote(pending.id)
-        if (!pending.hasContent || (saved?.title == pending.title && saved.body == pending.body)) {
+        if ((!pending.hasContent && (pending.revision == null || active == null)) || (saved?.title == pending.title && saved.body == pending.body)) {
             withContext(Dispatchers.IO) { drafts.clear() }
         } else state.update { it.copy(draft = pending, dirty = true) }
     }
@@ -612,6 +864,10 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                 state.update { it.copy(error = "Não foi possível abrir a nota. ${error.message.orEmpty()}") }
             } finally {
                 state.update { it.copy(busy = false) }
+                if (reconcileOnClose && state.value.draft == null) {
+                    reconcileOnClose = false
+                    reload()
+                }
             }
         }
     }
@@ -697,6 +953,8 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                     } else {
                         latest.copy(
                             notes = latest.notes.withHeader(requireNotNull(header)),
+                            library = if (active != null && draft.revision == null) latest.library.move(saved.id,
+                                latest.library.folders.entries.firstOrNull { it.value == saved.directory }?.key) else latest.library,
                             draft = edited.copy(
                                 revision = saved.revision, updatedAt = saved.updatedAt, createdAt = saved.createdAt,
                             ),
@@ -723,6 +981,101 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    private val importFile = app.cacheDir.resolve("collection$suffix.zip").toPath()
+    private var pendingZip: ZipPlan? = null
+    @Volatile private var stopTransfer = false
+
+    fun closeOffer() {
+        storage.edit().remove("offer").apply()
+        state.update { it.copy(restoreOffer = false) }
+    }
+
+    fun closeTransfer() {
+        if (state.value.transferRunning) {
+            stopTransfer = true
+            return
+        }
+        pendingZip = null
+        state.update { it.copy(transfer = null, confirmingZip = false) }
+        viewModelScope.launch { writes.withLock { withContext(Dispatchers.IO) { importFile.toFile().delete() } } }
+    }
+
+    fun importCollection(uri: Uri? = null) {
+        val tree = active ?: return
+        if (state.value.transferRunning || state.value.draft != null || state.value.storageBusy) return
+        val plan = if (uri == null) pendingZip ?: return else null
+        stopTransfer = false
+        state.update { it.copy(transfer = if (plan == null) "Lendo ZIP…" else "Restaurando arquivos…",
+            busy = true, transferRunning = true, confirmingZip = false) }
+        viewModelScope.launch {
+            var message: String
+            var confirm = false
+            var imported = 0
+            try {
+                scanJob?.join()
+                message = writes.withLock {
+                    withContext(Dispatchers.IO) {
+                        fun check() {
+                            ensureActive()
+                            if (stopTransfer) throw IOException("Operação cancelada.")
+                        }
+                        fun progress(done: Int, total: Int) {
+                            check()
+                            if (done % 10 == 0 || done + 1 == total) state.update {
+                                it.copy(transfer = (if (plan == null) "Validando" else "Restaurando") + " · ${done + 1} de $total")
+                            }
+                        }
+                        documentIO {
+                            tree.refresh()
+                            val existing = tree.entries()
+                            if (plan == null) {
+                                app.contentResolver.openInputStream(requireNotNull(uri))?.use { cacheZip(it, importFile, ::check) }
+                                    ?: throw IOException("ZIP indisponível.")
+                                val inspected = inspectZip(importFile, existing.mapValues { it.value.directory }, ::progress)
+                                if (android.provider.DocumentsContract.getTreeDocumentId(tree.tree).startsWith("primary:") &&
+                                    inspected.conflicts.isEmpty() && inspected.bytes > importFile.toFile().usableSpace - 32L * 1024 * 1024)
+                                    throw IOException("Espaço insuficiente para restaurar a coleção.")
+                                pendingZip = inspected
+                                confirm = true
+                                val mode = if (existing.isEmpty()) "Restaurar em" else "Integrar em"
+                                "$mode ${tree.label}?\n${inspected.notes} notas · ${inspected.folders.size} pastas · ${inspected.images} imagens" +
+                                    "\n${inspected.bytes / 1024} KiB descompactados." +
+                                    (if (inspected.unresolvedImages == 0) "" else
+                                        "\nReferências de imagem sem arquivo encontrado: ${inspected.unresolvedImages}.") +
+                                    if (inspected.conflicts.isEmpty()) "" else
+                                        "\n${inspected.conflicts.size} conflitos serão ignorados. Links podem apontar para versões locais.\n" +
+                                            inspected.conflicts.take(3).joinToString("\n")
+                            } else {
+                                if (!storage.edit().putBoolean("import$suffix", true).commit())
+                                    throw IOException("Falha ao registrar início da importação.")
+                                restoreZip(importFile, plan, { folder ->
+                                    if (existing[folder]?.directory != true) tree.newFolder(folder)
+                                }, { path, raw -> tree.addFile(path, raw); imported++ }, ::progress)
+                                tree.refresh()
+                                for ((name, hash) in plan.hashes) {
+                                    check()
+                                    if (name !in plan.conflicts && tree.lookup(name)?.let { revision(tree.bytes(it)) } != hash)
+                                        throw IOException("Falha ao conferir $name.")
+                                }
+                                if (!storage.edit().remove("import$suffix").commit()) throw IOException("Confira a conclusão da importação.")
+                                "$imported arquivos conferidos. ${plan.conflicts.size} conflitos ignorados."
+                            }
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                message = e.message.orEmpty() + if (plan == null) " Nenhum arquivo importado."
+                    else " Importação incompleta. $imported arquivos gravados. Reabra o ZIP para retomar."
+            }
+            if (!confirm) {
+                pendingZip = null
+                withContext(Dispatchers.IO) { importFile.toFile().delete() }
+            }
+            state.update { it.copy(busy = false, transfer = message, confirmingZip = confirm, transferRunning = false) }
+            if (plan != null) reload()
+        }
+    }
+
     fun importPage(uri: Uri, completed: (String) -> Unit) {
         if (state.value.busy) return
         state.update { it.copy(busy = true) }
@@ -733,7 +1086,12 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                         val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                             ?.use { if (it.moveToFirst()) it.getString(0) else null }
                         val input = app.contentResolver.openInputStream(uri) ?: throw IOException("Arquivo inacessível.")
-                        store.save(input.use { readImportedNote(it, name) })
+                        if (active == null) store.save(input.use { readImportedNote(it, name) })
+                        else {
+                            val raw = input.use { it.boundedBytes(noteLimit) }
+                            val note = Markdown.sharedNote(UUID.randomUUID(), raw.utf8(), System.currentTimeMillis(), "", "")
+                            active.save(note.copy(revision = null))
+                        }
                     }.let { it to indexSaved(it) }
                 }
                 editHistory.clear()
@@ -761,7 +1119,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                         if (note != null) {
                             val source = store.read(note.id)
                             pageName = source.exportName
-                            writeAtomically(exportFile, Markdown.encode(source).toByteArray(Charsets.UTF_8))
+                            writeAtomically(exportFile, active?.let { it.bytes(it.entry(note.id)) } ?: Markdown.encode(source).toByteArray(Charsets.UTF_8))
                             null
                         } else prepareArchive(exportFile, store, attachments.toPath())
                     }

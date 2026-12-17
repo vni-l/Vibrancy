@@ -11,7 +11,7 @@ import zipfile
 
 def main():
     version, code, build, root, tools = sys.argv[1:]
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:-b\.|-rc\.|\.b\.)[1-9][0-9]*)?", version):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:-b\.|-rc\.|\.b\.)[1-9][0-9]*)?-lab\.[1-9][0-9]*", version):
         raise SystemExit("Formato de versão Lab inválido.")
     build, root, tools = Path(build), Path(root), Path(tools)
     apk_dir = build / "outputs/apk/lab"
@@ -34,8 +34,10 @@ def main():
             raise SystemExit("APK Lab corrompido.")
     data = source.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
-    destination = root / "Lab" / f"Vibrancy-{version}-lab-{digest}.apk"
+    destination = root / "Lab" / f"Vibrancy-{version}-{digest}.apk"
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if any(previous != destination for previous in destination.parent.glob(f"Vibrancy-{version}-*.apk")):
+        raise SystemExit("Número Lab já arquivado com outro APK. Avance -PvibrancyLab=N.")
     try:
         with destination.open("xb") as output:
             output.write(data)

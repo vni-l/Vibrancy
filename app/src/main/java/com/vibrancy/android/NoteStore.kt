@@ -21,7 +21,17 @@ class NoteConflict : IOException("O arquivo foi alterado fora do editor. Você p
  * O chamador serializa as escritas. A revisão detecta mudanças anteriores à substituição.
  */
 class NoteStore(val directory: Path) {
+    internal var tree: TreeStorage? = null
+
     fun list(): NoteListing {
+        tree?.let { storage ->
+            storage.refresh()
+            var failures = 0
+            val all = storage.inventory().keys.mapNotNull {
+                try { read(it) } catch (_: IOException) { failures++; null }
+            }
+            return NoteListing(all, failures)
+        }
         Files.createDirectories(directory)
         val notes = mutableListOf<Note>()
         var unreadable = 0
@@ -40,9 +50,10 @@ class NoteStore(val directory: Path) {
         return NoteListing(notes.sortedWith(compareByDescending<Note> { it.updatedAt }.thenBy { it.id }), unreadable)
     }
 
-    fun read(id: UUID): Note = read(id, directory.resolve("$id.md"))
+    fun read(id: UUID): Note = tree?.read(id) ?: read(id, directory.resolve("$id.md"))
 
     internal fun body(id: UUID): String {
+        tree?.let { return it.read(id).body }
         val bytes = Files.readAllBytes(directory.resolve("$id.md"))
         return Markdown.body(Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString())
     }
@@ -57,6 +68,7 @@ class NoteStore(val directory: Path) {
 
     fun save(note: Note): Note {
         if (!note.hasContent) throw IOException("A nota está vazia.")
+        tree?.let { return it.save(note) }
         Files.createDirectories(directory)
         val path = directory.resolve("${note.id}.md")
         val bytes = Markdown.encode(note).toByteArray(Charsets.UTF_8)
@@ -80,12 +92,14 @@ class NoteStore(val directory: Path) {
     }
 
     internal fun saveDraft(note: Note): Note? {
+        if (note.revision != null) tree?.let { return it.save(note) }
         if (note.hasContent) return save(note)
         if (note.revision != null) delete(note)
         return null
     }
 
     fun delete(note: Note) {
+        tree?.let { return it.delete(note) }
         val path = directory.resolve("${note.id}.md")
         val bytes = try {
             Files.readAllBytes(path)
@@ -116,15 +130,16 @@ class NoteStore(val directory: Path) {
         null
     }
 
-    private fun revision(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        val digits = "0123456789abcdef"
-        return buildString(digest.size * 2) {
-            for (byte in digest) {
-                val value = byte.toInt() and 255
-                append(digits[value ushr 4])
-                append(digits[value and 15])
-            }
+}
+
+internal fun revision(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+    val digits = "0123456789abcdef"
+    return buildString(digest.size * 2) {
+        for (byte in digest) {
+            val value = byte.toInt() and 255
+            append(digits[value ushr 4])
+            append(digits[value and 15])
         }
     }
 }

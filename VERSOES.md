@@ -4,22 +4,22 @@
 
 | Canal | Versão | Pasta local | Finalidade |
 | --- | --- | --- | --- |
-| Lab | Versão em desenvolvimento | `Lab/` | APK depurável com pacote isolado para implementação, diagnóstico e testes via ADB. |
+| Lab | Versão de base seguida de `-lab.N` | `Lab/` | APK depurável com pacote isolado para implementação, diagnóstico e testes via ADB. |
 | Beta | `x.y.z-b.N` | `Beta-teste/` | Build otimizada para uso e diagnóstico. |
 | Candidata estável (RC) | `x.y.z-rc.N` | `Beta-teste/Rc-estável/` | Build otimizada para validação final antes da estável. |
 | Estável oficial | `x.y.z` | `Oficial-release/` | Distribuição estável após aprovação. |
 
-`N` é um inteiro positivo sem zero inicial. Essas pastas são locais e ignoradas pelo Git. O Lab arquiva cada APK com SHA-256 no nome para distinguir testes da mesma versão. As versões anteriores, como `0.13.9.b.3`, seus APKs, metadados e tags são históricos: não foram renomeados. Não há uma nova versão até que ela seja definida e gerada.
+`N` é um inteiro positivo sem zero inicial. Essas pastas são locais e ignoradas pelo Git. A partir de `0.13.9-b.4-lab.1`, o Lab enumera os experimentos da mesma base com `-PvibrancyLab=N` (padrão 1). Avance o número a cada novo APK. O arquivador preserva o SHA-256 no nome e recusa reutilizar o número com bytes diferentes. Os Labs 1 a 8 usaram o código 46. A beta local `0.13.9-b.4` passou de 46 para 47 ao incorporar a Lab.8. A preview final `0.13.9-b.4` usa código 48. A próxima distribuição deve superar 48.
 
-O `versionCode` Android deve crescer a cada build distribuída, inclusive entre Beta, RC e estável. A última preview publicada, `0.13.9.b.3`, usou código 45. O número de versão do app deve corresponder ao do APK; a transição de canal não implica que os APKs sejam byte a byte iguais.
+O `versionCode` Android deve crescer a cada build distribuída, inclusive entre Beta, RC e estável. A preview `0.13.9.b.3` usou código 45 e a `0.13.9-b.4` usa código 48. O número de versão do app deve corresponder ao do APK; a transição de canal não implica que os APKs sejam byte a byte iguais.
 
 ## Gerar e arquivar
 
-O checkout conserva a versão histórica `0.13.9.b.3` e o código 45 como referência. Para um novo artefato de distribuição, informe ambos explicitamente nas propriedades do Gradle ou atualize os valores padrão em `app/build.gradle.kts`. Os exemplos abaixo usam `x.y.z` e `N` como marcadores: substitua-os por números reais e escolha um código superior ao de todas as instalações que receberão a atualização.
+Os padrões atuais são `0.13.9-b.4` e código 48. Para um novo artefato de distribuição, informe ambos explicitamente nas propriedades do Gradle ou atualize os valores padrão em `app/build.gradle.kts`. Os exemplos abaixo usam `x.y.z` e `N` como marcadores: substitua-os por números reais e escolha um código superior ao de todas as instalações que receberão a atualização.
 
 ```sh
 # Teste isolado, com depuração e assinatura local de desenvolvimento
-./gradlew :app:archiveLab -PvibrancyVersion=x.y.z-b.N -PvibrancyVersionCode=CODIGO
+./gradlew :app:archiveLab -PvibrancyVersion=x.y.z-b.N -PvibrancyVersionCode=CODIGO -PvibrancyLab=NUMERO
 
 # Beta, candidata RC ou estável: o formato seleciona o canal
 ./gradlew :app:packageUpdate -PvibrancyVersion=x.y.z-b.N -PvibrancyVersionCode=CODIGO
@@ -40,6 +40,6 @@ O empacotamento usa Python 3.11 ou posterior e `aapt2`, `apksigner` e `profgen` 
 
 ## GitHub e histórico
 
-A [0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) é a release principal atual no GitHub. A [0.13.9.b.3](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9.b.3) é uma preview posterior, sem substituir a principal. As novas Betas e RCs são publicadas como Pre-release, com tags correspondentes aos novos nomes, como `vx.y.z-b.N` e `vx.y.z-rc.N`. Estáveis usam `vx.y.z`. A decisão de publicar uma versão estável e substituir a principal cabe ao responsável pelo projeto. As releases e tags antigas conservam seus identificadores originais.
+A [0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) é a release principal atual no GitHub. A [0.13.9-b.4](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9-b.4) é uma preview posterior, sem substituir a principal. As novas Betas e RCs são publicadas como Pre-release, com tags correspondentes aos novos nomes, como `vx.y.z-b.N` e `vx.y.z-rc.N`. Estáveis usam `vx.y.z`. A decisão de publicar uma versão estável e substituir a principal cabe ao responsável pelo projeto. As releases e tags antigas conservam seus identificadores originais.
 
 O identificador Android `com.local.notedesk.android` é legado técnico indispensável para atualizar instalações existentes e acessar seus dados; ele não é o nome do projeto. O certificado também precisa coincidir e o `versionCode` ser superior. Evidências transitórias ficam em `Temporario/`; APKs e chaves não são enviados ao Git.

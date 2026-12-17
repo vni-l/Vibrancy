@@ -13,6 +13,10 @@ val officialInputs = listOf(
 val officialKeyStore = officialInputs.getValue("VIBRANCY_OFFICIAL_KEYSTORE")?.let { file(it) }
 val officialSigningAvailable = officialKeyStore?.isFile == true && officialInputs.values.none { it == null }
 
+val labNumber = providers.gradleProperty("vibrancyLab").orElse("1").get()
+require(labNumber.matches(Regex("[1-9][0-9]*"))) { "Número Lab inválido." }
+val labSuffix = "-lab.$labNumber"
+
 android {
     namespace = "com.vibrancy.android"
     compileSdk { version = release(37) }
@@ -22,8 +26,8 @@ android {
         applicationId = "com.local.notedesk.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = providers.gradleProperty("vibrancyVersionCode").map(String::toInt).orElse(45).get()
-        versionName = providers.gradleProperty("vibrancyVersion").orElse("0.13.9.b.3").get()
+        versionCode = providers.gradleProperty("vibrancyVersionCode").map(String::toInt).orElse(48).get()
+        versionName = providers.gradleProperty("vibrancyVersion").orElse("0.13.9-b.4").get()
         resValue("string", "app_version", requireNotNull(versionName))
     }
 
@@ -70,6 +74,8 @@ android {
         create("lab") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".lab"
+            versionNameSuffix = labSuffix
+            resValue("string", "app_version", requireNotNull(defaultConfig.versionName) + labSuffix)
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "debug"
         }
@@ -173,6 +179,6 @@ val archiveLab = tasks.register<Exec>("archiveLab") {
     )
     val root = rootProject.layout.projectDirectory
     commandLine(python.get(), root.file("scripts/package-lab.py").asFile,
-        updateVersion, requireNotNull(android.defaultConfig.versionCode).toString(),
+        updateVersion + labSuffix, requireNotNull(android.defaultConfig.versionCode).toString(),
         layout.buildDirectory.get().asFile, root.asFile, sdk.resolve("build-tools/${android.buildToolsVersion}"))
 }

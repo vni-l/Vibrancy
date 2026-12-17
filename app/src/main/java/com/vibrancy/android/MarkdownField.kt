@@ -84,6 +84,7 @@ internal fun MarkdownField(
     onFocusHandled: () -> Unit,
     onBlankTap: () -> Unit,
     onBodyFocused: () -> Unit,
+    linkTo: (java.util.UUID) -> NoteEmbed,
     onEmbedInserted: (MarkdownInsertion) -> Unit,
     importAttachment: (android.net.Uri, (NoteEmbed?) -> Unit) -> Unit,
 ) {
@@ -137,7 +138,7 @@ internal fun MarkdownField(
                 LazyColumn(Modifier.heightIn(max = 300.dp)) {
                     items(notes, key = { it.id.toString() }) { note ->
                         TextButton(onClick = {
-                            insertReference(pendingLink, NoteEmbed(EmbedKind.Note, note.id))
+                            insertReference(pendingLink, linkTo(note.id))
                             pendingLink = -1
                         }) { Text(note.displayTitle) }
                     }
