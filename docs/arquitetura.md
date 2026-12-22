@@ -1,5 +1,17 @@
 # Arquitetura e estrutura do código do Vibrancy
 
+## Lab.5 · raiz única
+
+A inicialização consulta a concessão SAF e a pasta selecionada. Sem raiz ou com falha de leitura, StorageSetup apresenta um diálogo. A Biblioteca vem da árvore física. Uma pasta sem marcador pode ser aberta sem conversão. Novas raízes criadas pelo app recebem marcador. A restauração usa TreeStorage.importSpace e recusa uma coleção ocupada. A interface de migração, o planejamento de conversão, a galeria, a lixeira e a rota antiga de mesclagem de ZIP foram retirados. A manutenção privada antiga e a persistência da biblioteca lógica sobrevivem somente em testes. Os registros históricos abaixo descrevem a Lab.4.
+
+## Experimental · b.6 Lab.4
+
+O pacote com sufixo `.lab` ativa o modelo físico em TreeStorage. O legado privado mantém NoteStore. A chave UUID continua técnica para o editor, a Biblioteca e o SQLite. Não é gravada no Markdown novo. O vínculo de caminho e revisão fica em preferências privadas por instância do espaço. O marcador de raiz não identifica uma nota. A reconstrução sem dados privados não garante continuidade de fixação, datas ou cores.
+
+O título em edição fica separado de `confirmedName`. O checkpoint v2 conserva diretório, nome confirmado, revisão, título e corpo, com leitor do layout anterior. No caminho físico, Markdown.sharedBytes não cria cabeçalho. A perda de foco ou saída confirma o título. O salvamento do corpo pode avançar no caminho anterior. A substituição e o movimento usam diários separados. LinkMove usa PortableReferences para conferir os alvos antes e depois, com leitura integral nas mudanças estruturais.
+
+Preferências `activity-<escopo>` guardam revisão, atividade, criação conhecida, data física observada e caminho. O índice v5 em cacheDir é reconstruível. A página de 15 mantém a ordem por atividade e pelos dois inteiros assinados do UUID. As prévias usam título, diretório e revisão. Veja [espaços](espacos-lab.md) para os limites desta experiência. As seções históricas abaixo descrevem também contratos de outras variantes.
+
 O aplicativo Android fica no módulo Gradle `:app`. O código Kotlin de produção fica em `app/src/main/java/com/vibrancy/android/`. O namespace do código é `com.vibrancy.android` e o identificador de instalação é `com.local.notedesk.android`. O Lab usa o sufixo `.lab`, é depurável e tem armazenamento próprio. O identificador legado de instalação é preservado para compatibilidade com dados e atualizações; a identidade do produto e o namespace do código são Vibrancy.
 
 ## Stack do projeto
@@ -63,6 +75,7 @@ As versões declaradas estão em [app/build.gradle.kts](../app/build.gradle.kts)
 | `Note.kt` | Modelo completo da nota, nome de exportação, codificação e decodificação Markdown. |
 | `NoteHeader.kt` | Cabeçalho leve com identidade, título, datas e revisão. Define a ordem e o tamanho de página de Recentes. |
 | `NoteStore.kt` | Entrada comum de persistência e implementação privada legada. |
+| `SpaceRoot.kt` | Perfil estrito do marcador, publicação verificada, escopo e regras de fronteira da b.6 experimental. |
 | `TreeStorage.kt` | Provedor local SAF, inventário, revisão, migração, anexos e substituição recuperável. |
 | `StorageSetup.kt` | Seleção e criação pelo seletor Android, migração explícita e recuperação de acesso. |
 | `DraftStore.kt` | Leitura e gravação do rascunho de recuperação. |
@@ -72,7 +85,9 @@ As versões declaradas estão em [app/build.gradle.kts](../app/build.gradle.kts)
 | `IndexedPreview.kt` | Prévia independente do tema com trechos, estilos, tarefas e referências de fotos. Converte entre a representação em memória e o valor armazenado no SQLite. |
 | `RecentPreviewCache.kt` | Cache em memória da prévia exibida por revisão, cartão e tema, com preparação adiantada dos próximos cartões. |
 | `MarkdownTransfer.kt` | Validação e leitura de Markdown UTF-8 recebido pelo seletor. |
-| `NoteArchive.kt` | Montagem do ZIP de exportação e identificação de notas ilegíveis ou anexos ausentes. |
+| `NoteArchive.kt` | Planejamento, leitura verificada e gravação dos ZIPs de coleção. |
+| `SpaceManifest.kt` | Emissão e validação do inventário versionado de [Vibrancy.me](espacos-lab.md). |
+| `PortableCollection.kt` | Alocação de nomes e ajuste de referências somente na cópia portátil. |
 | `AttachmentMaintenance.kt` | Identificação de JPEGs candidatos à limpeza, carência e nova verificação das referências antes de excluir. |
 
 ### Biblioteca física da beta 0.13.9-b.4 (código 47)
@@ -93,7 +108,7 @@ A seção seguinte documenta a base b.4 anterior ao experimento.
 
 Quando uma nota já contém um caminho novo e o inventário ainda não conhece a imagem, `TreeStorage.image` consulta os diretórios que faltam pelo SAF em IO. Usa somente os filhos do caminho permitido por `imagePaths`, com a mesma prioridade local e a exceção legada descrita acima. A consulta não reescreve a nota nem reconstrói o catálogo inteiro. O editor, a ampliação e Recentes passam por `attachmentPreview`. O conteúdo de um rascunho já aberto continua sujeito à proteção de revisão.
 
-Para novas fotos SAF, `addImage` deriva um UUID de candidato do SHA-256 dos bytes. Reutiliza o arquivo somente após conferir tamanho e conteúdo. Se o caminho estiver ocupado por conteúdo diferente, grava com outro UUID. Os vínculos antigos permanecem válidos. O ZIP preserva nomes e caminhos originais mesmo quando os bytes se repetem.
+Na preparação da Lab.4, novas fotos SAF usam o SHA-256 integral e a extensão do contêiner. O motor verifica os bytes antes de reutilizar um destino e interrompe conflitos. Consulte [o contrato da Etapa 2](espacos-lab.md#anexos-por-conteúdo-na-etapa-2).
 
 O Vibrancy cria `.nomedia` na pasta reservada `attachments` antes de gravar imagens, inclusive na restauração e na migração. Ao abrir a coleção, também protege `attachments` da raiz quando contém fotos com nome UUID. O marcador controla a indexação por galerias compatíveis, sem restringir acesso aos arquivos. Uma recusa do provedor não bloqueia as notas. O ZIP exportado omite o marcador. Na importação de um ZIP manual, o leitor valida e ignora apenas marcadores de até 4 KiB diretamente em pastas `attachments`.
 
@@ -101,7 +116,7 @@ O Vibrancy cria `.nomedia` na pasta reservada `attachments` antes de gravar imag
 
 A preferência `storage` guarda a árvore concedida e, para criação, o ID da subpasta escolhida. A concessão de criação cobre o pai autorizado. A coleção começa na subpasta. A troca encerra a Activity anterior e abre uma sessão com índice, fixação, organização e checkpoint separados por pasta. A leitura recursiva usa uma projeção por diretório no provedor local do Android. O app consulta tamanho e data antes de preparar as prévias alteradas. Abertura e retorno à lista após sair do app permitem reconciliar o catálogo. Edições externas de mesmo tamanho e data podem escapar ao índice. O editor relê os bytes e protege a gravação com SHA-256.
 
-Os Markdown ficam na árvore compartilhada, com UUID quando disponível ou ID derivado do caminho. Movimentos físicos solicitados na Biblioteca gravam o vínculo do novo caminho. Renomeações externas podem alterar IDs. A Biblioteca inicial representa subpastas por caminho e mantém sua organização lógica privada depois disso. As imagens seguem `attachments/<uuid>.jpg` na raiz da coleção. A manutenção automática de anexos só opera no legado.
+Os Markdown ficam na árvore compartilhada, com UUID quando disponível ou ID derivado do caminho. Movimentos físicos solicitados na Biblioteca gravam o vínculo do novo caminho. Renomeações externas podem alterar IDs. A Biblioteca inicial representa subpastas por caminho e mantém sua organização lógica privada depois disso. Imagens antigas com nome UUID continuam legíveis. A manutenção automática de anexos só opera no legado.
 
 O diário privado `replace-<escopo>` permite concluir ou desfazer uma troca interrompida. Se o original estiver ausente, o app tenta restaurar o backup. Em divergência, preserve ambos os arquivos fora da pasta antes de resolver o conflito. Não há garantia de atomicidade entre processos. O quadro abaixo descreve a origem legada e os dados locais. Na sessão SAF, os nomes de banco, biblioteca e rascunho recebem um sufixo por pasta.
 
@@ -137,7 +152,7 @@ Notas novas, cópias e importações individuais recebem UUID próprio. A ediç�
 
 O plano `move-<escopo>` registra a árvore movida, hashes inclusive de notas sem reescrita e revisões previstas de referências inline. Só um lado completo permite cancelar ou retomar. Ambiguidade mantém o plano. Planos antigos insuficientes podem exigir intervenção. Os marcadores de endereço e as revisões ficam fora do ZIP. A verificação de uma edição pelo app mantém a revisão do vínculo pelo diário de substituição. Edições externas de nomes vinculados podem exigir confirmação externa. Uma substituição entre inventários sem evidência distinguível continua indetectável.
 
-O ZIP mantém caminhos e bytes, sem manifesto de identidade. A restauração exige correspondência de caminhos, tipos e hashes para reaproveitar entradas. Repita a seleção do ZIP após interrupção. Um conflito divergente impede a integração. A exportação verifica o ZIP preparado e relê o destino Android. Falha nessa leitura impede confirmar sucesso. Definições de referência, wikilinks e sintaxes desconhecidas continuam sem reescrita. Títulos não movem arquivos.
+Na b.5, o ZIP mantém caminhos e bytes, sem manifesto de identidade. A restauração exige correspondência de caminhos, tipos e hashes para reaproveitar entradas. Repita a seleção do ZIP após interrupção. Um conflito divergente impede a integração. A exportação verifica o ZIP preparado e relê o destino Android. Falha nessa leitura impede confirmar sucesso. Definições de referência, wikilinks e sintaxes desconhecidas continuam sem reescrita. Títulos não movem arquivos.
 
 Na Lab.3 e na Beta local, o primeiro inventário da sessão confere os vínculos privados por SHA-256. Um inventário seguinte pode reutilizar a associação conferida se a entrada inteira permanecer igual, com data conhecida e mesmo vínculo. Abrir a nota confere os bytes, inclusive quando o carimbo coincide. Uma divergência observada suspende a associação. O plano de movimento também verifica a revisão vinculada ao ler os arquivos. Não há leitura adicional de toda a coleção a cada edição.
 
@@ -148,3 +163,31 @@ Na tela inicial, **Revisar vínculos** aparece para conflitos e possíveis movim
 Em duplicação canônica, é possível preservar uma cópia com UUID novo na mesma pasta. Os originais continuam intactos e suspensos até a separação manual. A revisão não identifica automaticamente renomeações ou movimentos de arquivos sem vínculo.
 
 O movimento pelo app também reconhece definições Markdown em uma linha com destino local simples, inclusive fragmentos. Mantém wikilinks, títulos opcionais em definições e sintaxes complexas sem ajuste. O leitor de notas e imagens confere o tamanho declarado no descritor SAF quando conhecido. A estimativa de restauração considera os bytes ainda ausentes, após conferir os destinos existentes. A reserva de espaço no armazenamento primário é conferida na prévia e na confirmação. O cartão SD continua sujeito ao erro de gravação informado pelo provedor.
+
+### Fundação experimental da b.6 em preparação para a Lab.4
+
+A [especificação dos espaços](espacos-lab.md#fundação-local-em-preparação) distingue a concessão SAF da base efetiva. O escopo privado é definido antes de abrir o índice e o rascunho. Na seleção explícita, `TreeStorage.authorize` valida a raiz e reconhece a identidade. A escolha só é registrada depois do inventário. No reinício, o ViewModel usa os valores privados da instância e `refresh` confere a identidade física antes de recuperar diários e publicar o catálogo. Uma divergência interrompe a operação. A sessão anterior termina na troca de pasta.
+
+A seleção de uma pasta existente dispensa a antiga criação de um arquivo de sondagem. O app verifica concessão e capacidade declarada. Uma gravação pode ainda falhar quando o provedor efetivamente receber a operação. `auditLegacy` executa a verificação sob demanda e a repete na confirmação de adoção. A operação usa o mutex de escrita existente, em IO. Uma pasta sem identidade não é convertida ao abrir.
+
+A enumeração reconhece fronteiras antes de enfileirar seus descendentes. A área de controle é inspecionada separadamente. Biblioteca, movimentação, restauração e exportação recebem apenas caminhos de conteúdo da instância. O arquivo privado de exportação pendente também usa o sufixo da sessão. O custo extra inclui consultas de presença por diretório e conferência do marcador antes de gravações e leituras de fotos. A auditoria lê os Markdown antes da adoção ou da criação de uma raiz de anexos ausente. A etapa não cria banco, diário de controle ou índice de anexos adicional.
+
+[Ensaios de integração e linha de base](../tests/b64/README.md). Nenhuma promoção de canal decorre destes testes.
+
+### Passagem da Etapa 2 para a Etapa 3
+
+A candidata à 0.13.9-b.6-lab.4 está em desenvolvimento local. A fundação A recebeu aprovação parcial. A camada D passou na simulação JVM. A validação em aparelho e a aprovação definitiva seguem abertas. A Lab.3 é a referência física. Nenhuma Lab.4 foi publicada ou empacotada nestas duas etapas.
+
+| Situação | Componentes e responsabilidade |
+| --- | --- |
+| Herdado da Etapa 1 | `SpaceRoot.kt` e `TreeStorage.kt` delimitam a raiz. `StorageSetup.kt` e `NotesViewModel.kt` tratam seleção, adoção explícita e isolamento da sessão. |
+| Criado na Etapa 2 | `ContentImage.kt` contém `expectedHash`, `imageExtension`, `verifyAddress` e os erros de formato e divergência. Reutiliza `revision` de `NoteStore.kt`. |
+| Consolidado | `PortableLinks.kt` fornece `references`, `Reference`, `imageUses`, `ImageUse` e `rebaseLinks`. `NoteEmbeds.kt` projeta blocos e prévias. `PortableCollection.kt` conserva a política de exportação e os avisos de ambiguidade. |
+| Eliminado | Saíram os reconhecedores separados de cartões, imagens inline e destinos portáteis, o recorte especial `previewExcerptAcrossBlocks` e a geração de UUID alternativo em colisão de novas fotos SAF. O UUID de interface e a compatibilidade histórica permanecem. |
+| Modificado | `TreeStorage.addImage` publica e compara bytes. `resolveImage` verifica o alvo ou busca cópia de um endereço ausente. `candidate` examina o inventário existente. `provenCandidate` identifica prova interna para diagnóstico, exercitada pelo simulador. O editor continua bloqueando saídas da raiz. |
+| Integrado | `NotesViewModel.kt` coordena seleção, leitura em IO, cache e recuperação assistida. `NotePreviews.kt` trata a ampliação. `NoteArchive.kt` e `CollectionZip.kt` verificam endereços durante exportação e inspeção. Não houve mudança de manifesto. |
+| Verificação | `ContentImageTest.kt`, `tests/b64/saf/ContentChecks.java`, `Integration.java`, provedor simulado e `check_content.py`. [Roteiro JVM](../tests/b64/README.md#etapa-2-em-jvm). |
+
+**Ponto de partida do catálogo.** Ler [o contrato de integração](espacos-lab.md#contrato-para-o-catálogo-da-etapa-3) e seguir o fluxo de `NotesViewModel` para `CatalogIndex`, `NoteIndex` e `IndexedPreview`. O SQLite atual é cache privado em `cacheDir/recent-notes$suffix.db`, esquema 3 com tabela `notes`, índice `recent` e prévia serializada. A atualização atual descarta e recria a tabela. Não há persistência de ocorrências ou de provas legadas. O endereço gerenciado explicita uma expectativa de conteúdo. Uma observação de bytes, sozinha, não estabelece intenção histórica.
+
+Para a próxima etapa, avaliar a extensão do cache existente antes de criar persistência adicional. Uma reconstrução precisa preservar Markdown, anexos, vínculos privados e rascunhos. Separar falta de prova de ausência de arquivo. Invalidar prévias antigas quando a interpretação mudar. Tratar referências repetidas como ocorrências distintas mesmo quando dividem uma definição. Conter a busca por hash sem tornar o catálogo obrigatório para abrir uma coleção. Esquema futuro, invalidação incremental e política de custo aguardam a especificação da Etapa 3. Reescrita transacional de transferências e retirada do botão de recuperação permanecem para a Etapa 4.

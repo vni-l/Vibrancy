@@ -112,9 +112,17 @@ private enum class HomeTip(val title: String, val message: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: () -> Unit, export: (NoteHeader?) -> Unit) {
+fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: () -> Unit, export: (NoteHeader?, CollectionFormat) -> Unit) {
     val state by model.ui.collectAsStateWithLifecycle()
     val draft = state.draft
+    val duplicateTitle = remember(draft?.title, draft?.directory, draft?.id, draft?.revision, state.notes, model.physical) {
+        if (!model.physical || draft == null || draft.revision != null || draft.title.isBlank()) false
+        else {
+            val key = draft.title.trim().pathKey()
+            state.notes.any { it.id != draft.id && it.directory == draft.directory && it.title.trim().pathKey() == key }
+        }
+    }
+    val editorError = state.error?.takeUnless { draft != null && it == nameWarning }
     val noteUiState = rememberSaveableStateHolder()
     val homePager = rememberPagerState { 2 }
     val onLibrary = homePager.settledPage == 1
@@ -150,7 +158,7 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
         return
     }
 
-    if (draft == null && (state.storageSetup || state.storageFailure || (state.location == null && !state.legacy))) {
+    if (draft == null && (state.storageSetup || state.storageFailure || state.location == null)) {
         MaterialTheme(colorScheme = state.backgroundTone.scheme(state.dark)) {
             if (state.storageSetup || state.storageFailure) StorageSetup(state, model)
             else Surface(Modifier.fillMaxSize()) {
@@ -166,13 +174,13 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
     val zipPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) model.importCollection(uri) }
-    fun chooseZip() = zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+    fun chooseZip() = zipPicker.launch(arrayOf("*/*"))
     val pendingTip = when {
         state.homeTipPending -> HomeTip.NoteActions
         state.libraryTipPending -> HomeTip.Library
         else -> null
     }
-    val canShowTip = state.transfer == null && !state.restoreOffer && homeTip == null && draft == null && !state.busy && !settings
+    val canShowTip = homeTip == null && draft == null && !state.busy && !settings
     LaunchedEffect(pendingTip, canShowTip) {
         if (canShowTip && pendingTip != null) {
             homeTip = pendingTip
@@ -195,30 +203,8 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
     }
     BackHandler(draft != null) { goBack() }
     MaterialTheme(colorScheme = remember(state.dark, state.backgroundTone) { state.backgroundTone.scheme(state.dark) }) {
-        if (state.restoreOffer && draft == null && !state.busy) {
-            AlertDialog(onDismissRequest = model::closeOffer,
-                title = { Text("Sua pasta está pronta") },
-                text = { Text("Use os arquivos de ${state.location} ou restaure uma coleção do Vibrancy. Você também pode fazer isso em Ajustes.") },
-                confirmButton = { TextButton({ model.closeOffer(); chooseZip() }) { Text("Restaurar ZIP") } },
-                dismissButton = { TextButton(model::closeOffer) { Text("Continuar") } })
-        }
-        state.transfer?.let { status ->
-            AlertDialog(onDismissRequest = model::closeTransfer,
-                title = { Text("Coleção ZIP") },
-                text = { Column {
-                    if (state.transferRunning) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(status)
-                } },
-                confirmButton = {
-                    if (state.confirmingZip) TextButton({ model.importCollection() }) { Text("Importar sem substituir") }
-                    else if (!state.transferRunning) TextButton(model::closeTransfer) { Text("OK") }
-                },
-                dismissButton = {
-                    if (state.confirmingZip || state.transferRunning) TextButton(model::closeTransfer) { Text("Cancelar") }
-                })
-        }
         if (settings && draft == null) {
-            MobileSettings(
+            MobileSettings(physical = model.physical,
                 state = state, onStorage = { settings = false; model.storageScreen(true) },
                 onBack = { settings = false },
                 onProfile = { editingWorkspace = true },
@@ -226,13 +212,18 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
                 onImport = { settings = false; importPage() },
                 onRestore = { settings = false; chooseZip() },
                 onExportPage = { selectingExport = true },
-                onExportAll = { export(null) },
+                onExportAll = { export(null, it) },
             )
         } else Scaffold(
             topBar = {
                 TopAppBar(
                     title = {
                         if (draft == null) VibrancyBrand()
+                        else if (duplicateTitle || state.error == nameWarning) Text(
+                            nameWarning, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.82f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     },
                     navigationIcon = {
                         if (draft != null) TextButton(onClick = { goBack() }) { Text("Voltar") }
@@ -274,19 +265,24 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
             ) {
                 if (draft == null && state.reviewCount > 0) {
                     TextButton(enabled = !state.busy && !state.indexing, onClick = { reviewing = true }) {
-                        Text("Revisar vínculos (${state.reviewCount})")
+                        Text("Revisar vínculos (${state.reviewCount})", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                state.error?.let { error ->
-                    Text(error, color = MaterialTheme.colorScheme.error, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                state.spaceNotice?.let { notice ->
+                    Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (draft == null && !state.busy && !state.indexing && notice == rootWarning)
+                        TextButton(onClick = { model.storageScreen(true) }) { Text("Escolher a raiz", style = MaterialTheme.typography.labelSmall) }
+                }
+                editorError?.let { error ->
+                    Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     if (draft?.hasContent == true && state.dirty) {
-                        TextButton(enabled = !state.busy, onClick = model::saveAsCopy) { Text("Salvar como nova nota") }
+                        TextButton(enabled = !state.busy, onClick = model::saveAsCopy) { Text("Salvar como nova nota", style = MaterialTheme.typography.labelSmall) }
                     }
                     Row {
                         TextButton(enabled = !state.busy, onClick = { if (draft == null) model.reload() else model.flush() }) {
-                            Text("Tentar novamente")
+                            Text("Tentar novamente", style = MaterialTheme.typography.labelSmall)
                         }
-                        if (draft != null) TextButton(onClick = { discard = true }) { Text("Sair da edição") }
+                        if (draft != null) TextButton(onClick = { discard = true }) { Text("Sair da edição", style = MaterialTheme.typography.labelSmall) }
                     }
                 }
                 if (draft == null) {
@@ -302,7 +298,7 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
                 } else {
                     noteUiState.SaveableStateProvider(draft.id.toString()) {
                         NoteEditor(
-                            draft, state.notes, state.busy, state.dirty, state.saving, state.error != null, model,
+                            draft, state.notes, state.busy, state.dirty, state.saving, editorError != null, model,
                             canUndo = state.canUndo, canRedo = state.canRedo, redoCaret = state.redoCaret,
                             focusNewTitle = newPageFocusId == draft.id,
                             onTitleFocusHandled = { newPageFocusId = null },
@@ -328,7 +324,7 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
                 text = {
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(state.notes, key = { it.id.toString() }) { note ->
-                            TextButton(onClick = { selectingExport = false; export(note) }) {
+                            TextButton(onClick = { selectingExport = false; export(note, if (model.physical) CollectionFormat.Legacy else CollectionFormat.Space) }) {
                                 Text(note.displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -429,7 +425,7 @@ private fun ColumnScope.NoteHome(
         }
     }
     if (state.busy || (state.indexing && state.notes.isEmpty())) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (state.unreadable > 0) Text("Arquivos que não puderam ser lidos: ${state.unreadable}.")
+    if (state.unreadable > 0) Text("Arquivos que não puderam ser lidos: ${state.unreadable}.", style = MaterialTheme.typography.bodySmall)
     Row(
         Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -731,6 +727,7 @@ private fun NoteEditor(
     focusNewTitle: Boolean,
     onTitleFocusHandled: () -> Unit,
 ) {
+    var editingTitle by remember(draft.id) { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     var bodyTip by rememberSaveable { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -764,7 +761,10 @@ private fun NoteEditor(
                 redoOffset = redoCaret?.takeIf { it.inTitle }?.offset,
                 hint = "Sem título",
                 label = "Título", readOnly = busy, singleLine = true,
-                modifier = Modifier.focusRequester(titleFocus),
+                modifier = Modifier.focusRequester(titleFocus).onFocusChanged {
+                    if (editingTitle && !it.isFocused && model.physical) model.flush()
+                    editingTitle = it.isFocused
+                },
                 placeholderAlpha = 0.48f,
                 cursorVisible = keyboardVisible,
                 style = MaterialTheme.typography.headlineLarge.copy(
@@ -960,6 +960,7 @@ private fun PageField(
 private fun IdentityReviewDialog(model: NotesViewModel, dismiss: () -> Unit) {
     var targets by remember { mutableStateOf<List<ReviewTarget>?>(null) }
     var selected by remember { mutableStateOf<ReviewTarget?>(null) }
+    var copyTitle by remember(selected) { mutableStateOf("") }
     var note by remember { mutableStateOf<ReviewedNote?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { targets = model.reviewList() }
@@ -1003,6 +1004,8 @@ private fun IdentityReviewDialog(model: NotesViewModel, dismiss: () -> Unit) {
                             old != current.target.path -> "O conteúdo coincide com $old. Reconecte apenas se você moveu essa página. Links antigos não serão reescritos."
                             else -> "Reconecte apenas se esta for a mesma página após uma edição externa. Ela voltará a usar a identidade anterior."
                         })
+                        if (model.physical) OutlinedTextField(copyTitle, { copyTitle = it },
+                            singleLine = true, label = { Text("Título da cópia") })
                         if (current.canReconnect) {
                             TextButton(onClick = { dismiss(); model.resolveIdentity(current, true) }) {
                                 Text("Reconectar página")
@@ -1014,7 +1017,7 @@ private fun IdentityReviewDialog(model: NotesViewModel, dismiss: () -> Unit) {
         },
         confirmButton = {
             note?.let { current ->
-                TextButton(onClick = { dismiss(); model.resolveIdentity(current, false) }) {
+                TextButton(enabled = !model.physical || copyTitle.isNotBlank(), onClick = { dismiss(); model.resolveIdentity(current, false, copyTitle) }) {
                     Text("Salvar cópia")
                 }
             }

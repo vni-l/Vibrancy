@@ -116,9 +116,9 @@ class PortableCollectionTest {
         val link = "![foto](attachments/ausente.png)"
         val text = "antes $link depois\n\\$link\n`$link`\n    $link\n~~~\n$link\n~~~\n![url](https://host/i.jpg)"
         val archive = zip("Pasta/n.md" to text)
-        assertEquals(1, inspectZip(archive, emptyMap()) { _, _ -> }.unresolvedImages)
-        assertEquals(0, inspectZip(archive, mapOf("attachments/ausente.png" to false)) { _, _ -> }.unresolvedImages)
-        assertEquals(0, inspectZip(archive, mapOf("Pasta/n.md" to false)) { _, _ -> }.unresolvedImages)
+        assertEquals(2, inspectZip(archive, emptyMap()) { _, _ -> }.unresolvedImages)
+        assertEquals(2, inspectZip(archive, mapOf("attachments/ausente.png" to false)) { _, _ -> }.unresolvedImages)
+        assertEquals(2, inspectZip(archive, mapOf("Pasta/n.md" to false)) { _, _ -> }.unresolvedImages)
         assertEquals(1, editorSections(text).count { it.attachment != null })
         assertEquals(1, noteEmbeds(text).count())
     }
@@ -182,5 +182,18 @@ class PortableCollectionTest {
         assertEquals(first.bytes - 5L, second.remainingBytes)
         restoreZip(zip,second,{}, { path, _ -> assertEquals("$id.md",path); existing[path] = false }) { _, _ -> }
         assertEquals(3, existing.size)
+    }
+
+    @Test fun importedRootFallbackCannotBeShadowed() {
+        val root = "attachments/a.png"
+        val archive = zip("A/n.md" to "![]($root)", root to "original")
+        val existing = mapOf("A/$root" to false)
+        val plan = inspectZip(archive, existing) { _, _ -> }
+        assertEquals(0, plan.unresolvedImages)
+        assertThrows(IOException::class.java) { checkRestore(plan, existing) { "outro" } }
+        val retry = inspectZip(archive, existing + ("A/n.md" to false)) { _, _ -> }
+        assertThrows(IOException::class.java) {
+            checkRestore(retry, existing + ("A/n.md" to false)) { retry.hashes.getValue(it) }
+        }
     }
 }

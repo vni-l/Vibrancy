@@ -143,6 +143,21 @@ class NoteIndexTest {
         assertFalse(cache.rows.containsKey(deleted.id))
     }
 
+    @Test fun spaceRebuildsIndexInFreshDirectory() = runBlocking {
+        val root = temp.root.toPath()
+        val store = NoteStore(root.resolve("source"))
+        val note = store.save(Note(title = "Ação", body = "Teste"))
+        val archive = root.resolve("renamed.zip")
+        prepareArchive(archive, store, root.resolve("attachments"), "test", CollectionFormat.Space)
+        val plan = inspectZip(archive, emptyMap()) { _, _ -> }
+        val target = NoteStore(Files.createDirectory(root.resolve("target")))
+        restoreZip(archive, plan, {}, { name, raw -> Files.write(target.directory.resolve(name), raw) }) { _, _ -> }
+        val cache = TestIndex()
+        target.reconcile(cache, null, kotlinx.coroutines.sync.Mutex(), emptyMap()) { _, _ -> }
+        assertEquals("Ação", cache.catalog().getValue(note.id).header.title)
+        assertEquals(note.revision, target.read(note.id).revision)
+    }
+
     private class TestIndex : CatalogIndex {
         val rows = mutableMapOf<UUID, PreparedRow>()
         var writable = true

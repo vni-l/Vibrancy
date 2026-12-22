@@ -1,5 +1,21 @@
 # Versões e distribuição do Vibrancy
 
+## Lab.8 da b.6
+
+0.13.9-b.6-lab.8 arquivada em 22/12/2026 com código 61 e vibrancyLab=8. Capturas JPEG e PNG com metadados finais.
+
+## Lab.7 da b.6
+
+0.13.9-b.6-lab.7 arquivada em 22/12/2026 com código 60 e vibrancyLab=7. Recentes sem caminho da pasta.
+
+## Lab.6 da b.6
+
+0.13.9-b.6-lab.6 arquivada em 22/12/2026 com código 59 e vibrancyLab=6. Aviso de título repetido no topo e nova tela de armazenamento.
+
+## Lab.5 da b.6
+
+0.13.9-b.6-lab.5 arquivada em 22/12/2026 com código 58 e vibrancyLab=5. Ambos ocupados. Os parâmetros foram passados explicitamente.
+
 ## Canais e pastas
 
 | Canal | Versão | Pasta local | Finalidade |
@@ -13,9 +29,17 @@
 
 O `versionCode` Android deve crescer a cada build distribuída, inclusive entre Beta, RC e estável. A preview `0.13.9.b.3` usou código 45 e a `0.13.9-b.4` usa código 48. O número de versão do app deve corresponder ao do APK; a transição de canal não implica que os APKs sejam byte a byte iguais.
 
+## Arquivo local da b.6
+
+A partir da preparação da Lab.4, use `Lab/Lab-b.6/` para os novos APKs experimentais de `0.13.9-b.6` e para acesso às análises da série. O relatório de cada estudo fica na Vault, com um link local em `Lab/Lab-b.6/Analises/`. As evidências sintéticas desta reformulação ficam em `Temporario/b64/`, separadas por etapa. As Labs 1, 2 e 3 permanecem nos caminhos antigos em `Lab/`. O arquivador consulta a árvore inteira ao verificar colisões. A preparação da Lab.4 não reserva o código 57 nem constitui distribuição.
+
 ## Gerar e arquivar
 
-Os padrões atuais são `0.13.9-b.5` e código 53. Para um novo artefato de distribuição, informe ambos explicitamente nas propriedades do Gradle ou atualize os valores padrão em `app/build.gradle.kts`. Os exemplos abaixo usam `x.y.z` e `N` como marcadores: substitua-os por números reais e escolha um código superior ao de todas as instalações que receberão a atualização.
+A 0.13.9-b.6-lab.4 foi arquivada em 22/12/2026 com código 57, usando explicitamente `-PvibrancyLab=4 -PvibrancyVersionCode=57`. O número está ocupado. Os padrões do Gradle foram preservados.
+
+A 0.13.9-b.6-lab.3 foi arquivada com código 56 e vibrancyLab=3, padrões atuais do Gradle. A Lab.2 usou 55 e vibrancyLab=2. Esses valores já estão ocupados.
+
+A primeira Lab da b.6 usa a base `0.13.9-b.6`, código 54 e `-PvibrancyLab=1`. Esses valores geraram `0.13.9-b.6-lab.1` na variante Lab. O código 54 está reservado para esse APK já arquivado. A Beta b.6 continua aberta. Para um novo artefato de distribuição, informe ambos explicitamente nas propriedades do Gradle ou atualize os valores padrão em `app/build.gradle.kts`. Os exemplos abaixo usam `x.y.z` e `N` como marcadores: substitua-os por números reais e escolha um código superior ao de todas as instalações que receberão a atualização.
 
 ```sh
 # Teste isolado, com depuração e assinatura local de desenvolvimento
@@ -30,7 +54,7 @@ Os padrões atuais são `0.13.9-b.5` e código 53. Para um novo artefato de dist
 ./gradlew :app:bundleOfficial -PvibrancyVersion=x.y.z -PvibrancyVersionCode=CODIGO
 ```
 
-`archiveLab` compila `lab`, valida pacote, depuração, assinatura e integridade e copia o APK para `Lab/`; `assembleLab` isoladamente gera apenas `app/build/outputs/apk/lab/app-lab.apk`. O Lab usa D8, é depurável e usa `com.local.notedesk.android.lab`, com armazenamento separado do aplicativo instalado. Para testes via ADB em aparelho de uso cotidiano, use o APK Lab. `assembleDebug` continua disponível para desenvolvimento, mas não é um canal de distribuição.
+`archiveLab` compila `lab`, valida pacote, depuração, assinatura e integridade e copia o APK para o diretório da série em `Lab/` quando definido; `assembleLab` isoladamente gera apenas `app/build/outputs/apk/lab/app-lab.apk`. O Lab usa D8, é depurável e usa `com.local.notedesk.android.lab`, com armazenamento separado do aplicativo instalado. Para testes via ADB em aparelho de uso cotidiano, use o APK Lab. `assembleDebug` continua disponível para desenvolvimento, mas não é um canal de distribuição.
 
 Beta e RC usam variantes distintas com R8, redução de recursos e Baseline Profile próprio, pacote oficial e o certificado local compatível com as betas existentes. Configure `VIBRANCY_BETA_KEYSTORE` quando a chave estiver fora do local de desenvolvimento padrão. A RC emprega a mesma chave de desenvolvimento da Beta para permitir atualização entre elas; isso não constitui assinatura de produção. O empacotador verifica esse certificado, os metadados, a ausência de depuração, a assinatura, o R8 e os perfis, e executa testes unitários e lint. O APK vai à pasta do canal, e mapeamento e verificações a `Artefatos-build/<versão>/<variante>/<sha256>/`. Um APK existente com nome igual e bytes diferentes nunca é substituído.
 

@@ -13,7 +13,7 @@ val officialInputs = listOf(
 val officialKeyStore = officialInputs.getValue("VIBRANCY_OFFICIAL_KEYSTORE")?.let { file(it) }
 val officialSigningAvailable = officialKeyStore?.isFile == true && officialInputs.values.none { it == null }
 
-val labNumber = providers.gradleProperty("vibrancyLab").orElse("1").get()
+val labNumber = providers.gradleProperty("vibrancyLab").orElse("3").get()
 require(labNumber.matches(Regex("[1-9][0-9]*"))) { "Número Lab inválido." }
 val labSuffix = "-lab.$labNumber"
 
@@ -26,8 +26,8 @@ android {
         applicationId = "com.local.notedesk.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = providers.gradleProperty("vibrancyVersionCode").map(String::toInt).orElse(53).get()
-        versionName = providers.gradleProperty("vibrancyVersion").orElse("0.13.9-b.5").get()
+        versionCode = providers.gradleProperty("vibrancyVersionCode").map(String::toInt).orElse(56).get()
+        versionName = providers.gradleProperty("vibrancyVersion").orElse("0.13.9-b.6").get()
         resValue("string", "app_version", requireNotNull(versionName))
     }
 

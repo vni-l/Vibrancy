@@ -11,6 +11,25 @@ spec.loader.exec_module(package)
 
 
 class DistributionTest(unittest.TestCase):
+    def test_b6_archive_checks_the_old_and_new_locations(self):
+        spec = importlib.util.spec_from_file_location("package_lab", Path(__file__).parents[1] / "scripts/package-lab.py")
+        lab = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lab)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            version = "0.13.9-b.6-lab.4"
+            target = lab.archive_path(root, version, "a")
+            self.assertEqual(target.parent, root / "Lab/Lab-b.6")
+            self.assertEqual(lab.archive_path(root, "0.13.9-b.5-lab.1", "a").parent, root / "Lab")
+            target.parent.mkdir(parents=True)
+            target.touch()
+            for archived in (target, root / "Lab" / target.name):
+                if archived != target:
+                    target.rename(archived)
+                self.assertEqual(lab.archive_path(root, version, "a"), archived)
+                with self.assertRaises(SystemExit):
+                    lab.archive_path(root, version, "b")
+
     def test_channel_and_version_must_agree(self):
         root = Path("/project")
         for channel, version, path in (

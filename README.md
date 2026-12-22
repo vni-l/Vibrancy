@@ -1,4 +1,8 @@
 <p align="center">
+
+## Lab experimental 0.13.9-b.6-lab.8
+
+A pasta aberta é a raiz. Na falta de acesso, selecione a raiz no diálogo. Para testar, use uma pasta sintética exclusiva. ZIPs são importados em pasta nova. As opções de migração, galeria e lixeira da Lab.4 foram removidas. As imagens continuam disponíveis pelo editor.
   <img src="https://raw.githubusercontent.com/vni-l/Vibrancy/9d4429d871a69c72b2ca022a4fdd58e42e2725fa/docs/imagens/logo-vibrancy.svg" width="96" alt="Logotipo do Vibrancy"></p>
 
 <h1 align="center"><em>Vibrancy.</em></h1>
@@ -39,6 +43,10 @@ Ao atualizar, mantenha a opção de copiar marcada para migrar e conferir os arq
 Na beta de código 48, a Biblioteca reflete as pastas físicas da coleção compartilhada. Mover uma nota altera a localização do arquivo. Confira os links relativos após mover. O ZIP preserva a hierarquia.
 
 A [preview 0.13.9-b.4](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9-b.4) reúne as melhorias de arquivos e pastas. A [release principal 0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) permanece disponível para download. As funcionalidades descritas abaixo acompanham o código atual; algumas estão nas previews posteriores e podem não estar na 0.13.8.
+
+## Histórico da Lab 0.13.9-b.6-lab.4
+
+Use apenas uma pasta sintética isolada. Em pastas SAF da Lab, o título confirmado vira nome do arquivo e o corpo inteiro é Markdown. Uma nota antiga pode aparecer com o UUID no título até a migração assistida. Em Armazenamento, selecione a conversão apenas se reconhecer os arquivos UUID.md como notas antigas do Vibrancy. Crie outra pasta e preserve a origem. Importações de ZIP também exigem uma pasta nova. Veja [contratos e limites](docs/espacos-lab.md).
 
 ## Biblioteca da beta 0.13.9-b.4 (código 48)
 
@@ -97,7 +105,8 @@ O salvamento automático mantém um checkpoint de recuperação e usa uma troca 
 Cada nota tem um ID próprio. Títulos iguais podem coexistir, e mudar o título conserva a identidade da página e seus vínculos. Uma nota pode conter apenas título ou apenas corpo. Na coleção compartilhada, esvaziar os dois conserva o arquivo salvo. Uma nova nota abandonada vazia não cria arquivo.
 
 - **Exportar uma nota** gera Markdown UTF-8.
-- **Exportar todas** gera um ZIP com os Markdown e suas imagens. Uma cópia parcial pede confirmação quando existem notas ilegíveis ou fotos ausentes.
+- **Exportar espaço Vibrancy** na Lab.3 da b.6 prepara Vibrancy.me para outra instalação. ZIP antigo continua disponível nessa ação. Confirme a procedência antes de usar **Restaurar ou importar**.
+- **Exportar meu conhecimento** na Lab.3 cria você-para-sempre.zip com nomes legíveis quando seguros. Se houver ressalvas, confira o resumo antes de continuar. Extraia com uma ferramenta que respeite nomes UTF-8 e confira os links. [Formatos experimentais e limites](docs/espacos-lab.md).
 - **Importar Markdown** aceita arquivos UTF-8 de até 4 MiB no legado e 8 MiB na coleção compartilhada e cria uma nova nota.
 - Para abrir fotos e vínculos em outro leitor, extraia o ZIP preservando os nomes dos arquivos e a pasta `attachments/`.
 
@@ -119,7 +128,7 @@ O projeto usa Kotlin, Jetpack Compose e Material 3. Prepare JDK 21, Android SDK 
 # Informe uma versão e código novos para packageUpdate; consulte VERSOES.md
 ```
 
-O Lab fica em `Lab/`; a Beta em `Beta-teste/`; a RC em `Beta-teste/Rc-estável/`; e a estável em `Oficial-release/`. Consulte [a convenção de versões](VERSOES.md) para a numeração e a organização dos arquivos. No Windows, use `gradlew.bat`. A primeira compilação baixa as dependências. O APK Lab usa o identificador isolado `.lab` para testes via ADB.
+Os próximos APKs e os atalhos das análises da b.6 ficam em `Lab/Lab-b.6/`. O diretório geral do Lab é `Lab/`; a Beta em `Beta-teste/`; a RC em `Beta-teste/Rc-estável/`; e a estável em `Oficial-release/`. Consulte [a convenção de versões](VERSOES.md) para a numeração e a organização dos arquivos. No Windows, use `gradlew.bat`. A primeira compilação baixa as dependências. O APK Lab usa o identificador isolado `.lab` para testes via ADB.
 
 ## Estrutura do código
 
@@ -132,5 +141,7 @@ O Lab fica em `Lab/`; a Beta em `Beta-teste/`; a RC em `Beta-teste/Rc-estável/`
 | Dados locais | `NoteStore`, `DraftStore`, `NoteLibrary` | Guardam notas Markdown, checkpoint do editor e organização da Biblioteca. |
 | Importação, exportação e imagens | `MarkdownTransfer`, `NoteArchive`, `AttachmentMaintenance`, `WorkspacePhoto` | Leem arquivos selecionados, montam o ZIP, tratam anexos e guardam a foto do perfil. |
 | Build e entrega | `app/build.gradle.kts`, `scripts/package-lab.py`, `scripts/package-update.py`, `app/src/productionProfiles/` | Configuram variantes, validam os APKs e mantêm o perfil de execução otimizado. |
+
+Para retomar a reformulação experimental da b.6, consulte a [passagem da Etapa 2 para a Etapa 3](docs/arquitetura.md#passagem-da-etapa-2-para-a-etapa-3).
 
 O código de produção está em `app/src/main/java/com/vibrancy/android/` e os testes em `app/src/test/`. O [mapa completo da arquitetura](docs/arquitetura.md) explica cada arquivo, o fluxo de abertura e salvamento, a localização dos dados e a stack. O [relatório da 0.13.9.b.3](docs/performance-0140/08-runtime-distribuicao.md) documenta a entrega e as medições em aparelho.

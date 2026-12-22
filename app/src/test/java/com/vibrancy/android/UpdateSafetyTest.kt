@@ -94,21 +94,22 @@ class UpdateSafetyTest {
         assertTrue(Files.exists(marker))
     }
 
-    @Test fun archiveReportsPartialAndDeduplicatesSharedImages() {
+    @Test fun archiveRejectsUnreadableSourcesAndDeduplicatesSharedImages() {
         val first = store.save(Note(body = reference))
         val raw = "# Título\r\n\r\n![Descrição própria](attachments/$photo.jpg)\r\n"
         Files.write(store.directory.resolve("${first.id}.md"), raw.toByteArray())
         store.save(Note(title = "Outra", body = "![Outra legenda](attachments/$photo.jpg)"))
         val broken = Files.write(store.directory.resolve("${UUID.randomUUID()}.md"), byteArrayOf(-1))
         val zip = root.resolve("export.zip")
-        val partial = prepareArchive(zip, store, photos)
-        assertEquals(ArchiveResult(1, 1), partial)
+        assertThrows(java.io.IOException::class.java) {
+            prepareArchive(zip, store, photos, "test", CollectionFormat.Space)
+        }
         Files.createDirectories(photos)
         Files.write(photos.resolve("$photo.jpg"), byteArrayOf(7))
         Files.delete(broken)
-        assertFalse(prepareArchive(zip, store, photos).partial)
+        assertFalse(prepareArchive(zip, store, photos, "test", CollectionFormat.Space).partial)
         ZipFile(zip.toFile()).use { archive ->
-            assertEquals(3, archive.size())
+            assertEquals(5, archive.size())
             assertArrayEquals(raw.toByteArray(), archive.getInputStream(archive.getEntry("${first.id}.md")).readBytes())
             assertArrayEquals(byteArrayOf(7), archive.getInputStream(archive.getEntry("attachments/$photo.jpg")).readBytes())
         }
@@ -144,7 +145,7 @@ class UpdateSafetyTest {
         javax.imageio.ImageIO.write(java.awt.image.BufferedImage(12, 8, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", imageFile)
         val jpeg = imageFile.readBytes()
         val zip = root.resolve("externo.zip")
-        assertFalse(prepareArchive(zip, store, photos).partial)
+        assertFalse(prepareArchive(zip, store, photos, "test", CollectionFormat.Space).partial)
         ZipFile(zip.toFile()).use { archive ->
             assertEquals("# Extensa\n\n" + plain, archive.getInputStream(archive.getEntry("${note.id}.md")).bufferedReader(Charsets.UTF_8).readText())
             assertArrayEquals(jpeg, archive.getInputStream(archive.getEntry("attachments/$photo.jpg")).readBytes())

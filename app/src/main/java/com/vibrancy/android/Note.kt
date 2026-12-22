@@ -2,8 +2,8 @@ package com.vibrancy.android
 
 import java.util.UUID
 
-/** O UUID identifica o arquivo e os vínculos. Títulos podem se repetir e mudar. */
-data class Note(
+/** Chave técnica local. O nome confirmado identifica a localização no espaço físico. */
+data class Note @JvmOverloads constructor(
     val id: UUID = UUID.randomUUID(),
     val title: String = "",
     val body: String = "",
@@ -12,6 +12,7 @@ data class Note(
     val createdAt: Long? = null,
     val directory: String = "",
     val headingBreak: String? = "\n\n",
+    val confirmedName: String? = null,
 ) {
     val hasContent get() = title.isNotBlank() || body.isNotBlank()
     val displayTitle get() = title.trim().ifEmpty { "Sem título" }
@@ -23,6 +24,7 @@ object Markdown {
     fun encode(note: Note): String = "# ${note.title.replace(breaks, " ")}\n\n${note.body}"
 
     internal fun sharedBytes(note: Note): ByteArray {
+        if (note.confirmedName != null) return note.body.toByteArray()
         if (note.headingBreak == null && note.title.isEmpty()) return note.body.toByteArray()
         val separator = note.headingBreak?.takeUnless { it.isEmpty() && note.body.isNotEmpty() } ?: "\n\n"
         return ("# " + note.title.replace(breaks, " ") + separator + note.body).toByteArray()

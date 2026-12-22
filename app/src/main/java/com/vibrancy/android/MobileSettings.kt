@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun MobileSettings(
     state: NotesState,
+    physical: Boolean,
     onStorage: () -> Unit,
     onBack: () -> Unit,
     onProfile: () -> Unit,
@@ -26,10 +27,24 @@ internal fun MobileSettings(
     onImport: () -> Unit,
     onRestore: () -> Unit,
     onExportPage: () -> Unit,
-    onExportAll: () -> Unit,
+    onExportAll: (CollectionFormat) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    var choosingSpace by rememberSaveable { mutableStateOf(false) }
     BackHandler(onBack = onBack)
+    if (choosingSpace) {
+        fun choose(format: CollectionFormat) {
+            choosingSpace = false
+            onExportAll(format)
+        }
+        AlertDialog(
+            onDismissRequest = { choosingSpace = false },
+            title = { Text("Exportar espaço Vibrancy") },
+            text = { Text("Use Vibrancy.me para levar os vínculos confirmados. O ZIP antigo mantém os arquivos, mas perde vínculos de notas com nomes livres.") },
+            confirmButton = { TextButton({ choose(CollectionFormat.Space) }) { Text("Vibrancy.me") } },
+            dismissButton = { TextButton({ choose(CollectionFormat.Legacy) }) { Text("ZIP antigo") } },
+        )
+    }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Ajustes") },
@@ -74,19 +89,27 @@ internal fun MobileSettings(
                     }
                 }
                 SettingsSection("Arquivos") {
-                    SettingsAction("Importar Markdown", "Escolha um arquivo do dispositivo", enabled = !state.busy, onClick = onImport)
+                    SettingsAction("Importar Markdown", "Criar uma nova nota a partir de um arquivo", enabled = !state.busy, onClick = onImport)
                     HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                     if (state.location != null) {
-                        SettingsAction("Restaurar coleção ZIP", "Conferir notas, pastas e imagens", enabled = !state.busy, onClick = onRestore)
+                        SettingsAction("Restaurar ou importar", "Conferir um espaço .me ou uma coleção ZIP", enabled = !state.busy, onClick = onRestore)
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                     }
                     if (state.notes.isNotEmpty()) {
-                        SettingsAction("Exportar uma nota", "Salvar uma cópia em Markdown", onClick = onExportPage)
-                        HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
-                        SettingsAction("Exportar todas", "Criar um ZIP com notas e imagens", onClick = onExportAll)
+                        SettingsAction("Exportar uma nota", if (physical) "ZIP com Markdown e imagens" else "Salvar uma cópia em Markdown", onClick = onExportPage)
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                     }
-                    SettingsAction("Armazenamento", state.location?.let { "$it · Acesso autorizado" } ?: "Migrar notas privadas",
+                    if (state.location != null || state.notes.isNotEmpty()) {
+                        if (physical) SettingsAction("Exportar espaço", "ZIP de até 1 GiB com notas, pastas e imagens",
+                            enabled = !state.busy, onClick = { onExportAll(CollectionFormat.Legacy) })
+                        else {
+                        SettingsAction("Exportar espaço Vibrancy", "Leve seu espaço para outra instalação com Vibrancy.me", enabled = !state.busy, onClick = { choosingSpace = true })
+                        HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsAction("Exportar meu conhecimento", "Você, para sempre. Use suas notas onde quiser com você-para-sempre.zip", enabled = !state.busy, onClick = { onExportAll(CollectionFormat.Portable) })
+                        HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                    }
+                    }
+                    SettingsAction("Armazenamento", state.location?.let { "$it · Acesso autorizado" } ?: "Selecionar pasta raiz",
                         enabled = !state.busy && !state.indexing, onClick = onStorage)
                 }
                 Column(
@@ -112,7 +135,7 @@ internal fun MobileSettings(
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary)
@@ -127,7 +150,7 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
 }
 
 @Composable
-private fun SettingsAction(
+internal fun SettingsAction(
     title: String,
     detail: String,
     onClick: () -> Unit,
