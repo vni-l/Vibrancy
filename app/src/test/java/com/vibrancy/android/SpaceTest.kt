@@ -28,8 +28,27 @@ class SpaceTest {
             exportCollection(output, "test", if (portable) CollectionFormat.Portable else CollectionFormat.Space, dirs, files.keys, { hashes ->
                 identifyNotes("origem", listOf(source, target), mapOf(source to binding.toString(),
                     "/hash/$source" to hashes.getValue(source)), hashes::getValue)
-            }, {}, read)
+            }, {}, read = read)
         }
+
+    @Test fun largeCompressedImagesKeepOriginalBytesWithoutDeflate() {
+        val large = kotlin.random.Random(73).nextBytes(64 * 1024)
+        val small = large.copyOf(large.size - 1)
+        val data = mapOf("attachments/a.PNG" to large, "attachments/b.jpg" to small,
+            "attachments/c.bmp" to large)
+        val output = temp.newFile().toPath()
+        exportCollection(output, "test", CollectionFormat.Legacy, setOf("attachments"),
+            data.keys, { emptyMap() }, {}, read = data::getValue)
+        ZipFile(output.toFile()).use { zip ->
+            for ((name, raw) in data) {
+                val entry = zip.getEntry(name)
+                assertEquals(if (name.endsWith(".PNG")) java.util.zip.ZipEntry.STORED
+                    else java.util.zip.ZipEntry.DEFLATED, entry.method)
+                assertArrayEquals(raw, zip.getInputStream(entry).use { it.readBytes() })
+            }
+        }
+        assertEquals(data.mapValues { revision(it.value) }, inspectZip(output, emptyMap()) { _, _ -> }.hashes)
+    }
 
     @Test fun portablePreservesBytesAndRewritesOnlyTargets() {
         val before = files.mapValues { revision(it.value.toByteArray()) }

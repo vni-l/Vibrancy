@@ -9,10 +9,12 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
+import java.nio.file.Path
 import java.util.Properties
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+internal const val importWidth = 3
 private const val localProvider = "com.android.externalstorage.documents"
 private val imagePublication = Any()
 private const val access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -46,11 +48,17 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
     private val resolver = context.contentResolver
     private val root get() = document(Documents.getTreeDocumentId(tree))
     private val journal get() = context.filesDir.resolve("replace-$scope").toPath()
+    // O primeiro registro mantém o caminho das versões anteriores.
+    private fun journals() = List(importWidth) { slot ->
+        if (slot == 0) journal else context.filesDir.resolve("import-$slot-$scope").toPath()
+    }
     private val projection = arrayOf(D.COLUMN_DOCUMENT_ID, D.COLUMN_DISPLAY_NAME, D.COLUMN_MIME_TYPE,
         D.COLUMN_FLAGS, D.COLUMN_SIZE, D.COLUMN_LAST_MODIFIED)
     private fun document(id: String) = Documents.buildDocumentUriUsingTree(tree, id)
     private val notes = mutableMapOf<UUID, TreeEntry>()
     private var identities = mutableMapOf<String, Identity>()
+    private var inventoryScope: String? = null
+    private var inventoryBindings: Map<String, *> = emptyMap<String, String>()
     @Volatile var identityWarning: String? = null
         private set
 
@@ -173,16 +181,23 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
     var label = ""
         private set
 
-    private fun query(uri: Uri, parent: Uri, prefix: String = ""): List<TreeEntry> = documentIO {
+    private fun query(uri: Uri, parent: Uri, prefix: String = "", reuse: Boolean = false): List<TreeEntry> = documentIO {
         val cursor = resolver.query(uri, projection, null, null, null) ?: throw IOException("Pasta inacessível.")
         cursor.use {
             val result = mutableListOf<TreeEntry>()
             while (it.moveToNext()) {
                 val name = it.getString(1) ?: throw IOException("Documento sem nome.")
-                val modified = it.getLong(5)
-                val stamp = FileStamp(it.getLong(4), TimeUnit.MILLISECONDS.toNanos(modified), null)
-                result += TreeEntry(document(it.getString(0)), parent, name,
-                    it.getString(2) == D.MIME_TYPE_DIR, it.getInt(3), stamp, prefix + name)
+                val path = prefix + name
+                val id = it.getString(0)
+                val directory = it.getString(2) == D.MIME_TYPE_DIR
+                val flags = it.getInt(3)
+                val size = it.getLong(4)
+                val modified = TimeUnit.MILLISECONDS.toNanos(it.getLong(5))
+                val old = if (reuse) names[path] else null
+                result += if (old != null && old.parent == parent && old.name == name &&
+                    old.directory == directory && old.flags == flags && old.stamp.size == size &&
+                    old.stamp.modified == modified && Documents.getDocumentId(old.uri) == id) old
+                else TreeEntry(document(id), parent, name, directory, flags, FileStamp(size, modified, null), path)
             }
             if (it.extras.getBoolean(Documents.EXTRA_LOADING) || it.extras.getString(Documents.EXTRA_ERROR) != null)
                 throw IOException("Listagem incompleta. Tente novamente.")
@@ -190,9 +205,9 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
         }
     }
 
-    private fun children(parent: Uri, prefix: String = ""): List<TreeEntry> {
+    private fun children(parent: Uri, prefix: String = "", reuse: Boolean = false): List<TreeEntry> {
         val id = Documents.getDocumentId(parent)
-        val entries = query(Documents.buildChildDocumentsUriUsingTree(tree, id), parent, prefix)
+        val entries = query(Documents.buildChildDocumentsUriUsingTree(tree, id), parent, prefix, reuse)
         for (entry in entries) {
             if (entry.name in listOf("", ".", "..") || '/' in entry.name ||
                 Documents.getDocumentId(entry.uri) != childId(id, entry.name))
@@ -336,6 +351,8 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
     fun refresh() = documentIO {
         // Uma recuperação ou consulta falha não deve deixar endereços antigos utilizáveis.
         catalog?.invalidateObservations()
+        val previousPaths = paths
+        val previousIds = ids
         notes.clear()
         publishPaths()
         folders.clear()
@@ -348,23 +365,27 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
             if (!dir.directory || dir.flags and D.FLAG_DIR_SUPPORTS_CREATE == 0) throw IOException("Pasta indisponível.")
             label = dir.name
         }
-        val rootItems = children(base)
+        val rootItems = children(base, reuse = true)
         verifyRoot(rootItems)
-        val recovering = Files.exists(journal)
-        if (recovering) recover()
+        val pending = journals().filter { Files.exists(it) }
+        val recovering = pending.isNotEmpty()
+        pending.forEach { recover(it) }
         val files = mutableMapOf<String, TreeEntry>()
         val dirs = mutableMapOf("" to base)
         val queue = ArrayDeque<Pair<String, Uri>>()
         boundaries.clear()
         queue.add("" to base)
-        while (queue.isNotEmpty()) {
-            val (path, parent) = queue.removeFirst()
-            val entries = if (path.isEmpty() && !recovering) rootItems
-                else children(parent, if (path.isEmpty()) "" else "$path/")
-            if (path.isNotEmpty() && (entries.any { it.name.isControl() } || hasDocument(parent, controlDirectory))) {
+        orderedReads(width = 4, next = { queue.removeFirstOrNull() }, parallel = { it.first.isNotEmpty() },
+            read = { (path, parent) ->
+                val entries = if (path.isEmpty() && !recovering) rootItems
+                    else children(parent, if (path.isEmpty()) "" else "$path/", reuse = true)
+                if (path.isNotEmpty() && (entries.any { it.name.isControl() } ||
+                        hasDocument(parent, controlDirectory))) null else entries
+            }) { (path, parent), entries ->
+            if (entries == null) {
                 boundaries += path
                 files.remove(path)
-                continue
+                return@orderedReads
             }
             dirs[path] = parent
             for (entry in entries) {
@@ -386,16 +407,34 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
             if (!edit.commit()) throw IOException("Falha ao registrar caminhos desocupados.")
         }
         val bindings = movedIds.all
-        identities = identifyNotes(scope, markdown.map { it.path }, bindings) { path ->
-            val file = files.getValue(path)
-            val previous = identities[path]
-            // Somente o inventário pode reutilizar um vínculo conferido nesta sessão.
-            // A abertura valida os bytes mesmo se tamanho e data não mudaram.
-            if (previous?.origin == IdentityOrigin.Binding && file.stamp.modified > 0 &&
-                names[path] == file && bindings[path] == previous.id.toString())
-                bindings["/hash/$path"] as String
-            else revision(bytes(file))
-        }.toMutableMap()
+        // A data do diretório não prova que seus filhos continuam iguais.
+        // Reutilize os mapas só depois da listagem completa e da revisão dos vínculos.
+        val currentScope = scope
+        val sameScope = currentScope == inventoryScope
+        fun verifiedBinding(file: TreeEntry, prior: Identity?) =
+            sameScope && prior?.origin == IdentityOrigin.Binding && file.stamp.modified > 0 &&
+                names[file.path] === file && bindings[file.path] == prior.id.toString() &&
+                bindings["/hash/${file.path}"] is String &&
+                bindings["/hash/${file.path}"] == inventoryBindings["/hash/${file.path}"]
+        val samePaths = sameScope && bindings == inventoryBindings &&
+            previousIds.size == markdown.size && identities.size == markdown.size &&
+            markdown.all { file ->
+                val prior = identities[file.path]
+                prior != null && previousIds[file.path] == prior.id && when (prior.origin) {
+                    IdentityOrigin.Binding -> verifiedBinding(file, prior)
+                    IdentityOrigin.Path, IdentityOrigin.Filename -> true
+                    else -> false
+                }
+            }
+        if (!samePaths) {
+            identities = identifyNotes(currentScope, markdown.map { it.path }, bindings) { path ->
+                val file = files.getValue(path)
+                if (verifiedBinding(file, identities[path])) bindings["/hash/$path"] as String
+                else revision(bytes(file))
+            }.toMutableMap()
+        }
+        inventoryScope = currentScope
+        inventoryBindings = bindings
         identityWarning = try { checkIdentities(identities); null } catch (e: IOException) { e.message }
         if (physical && markdown.any { it.path.parentDir().split('/').any { part -> part.equals("attachments", true) } })
             identityWarning = "Há notas em attachments. Confira os arquivos na pasta de imagens."
@@ -405,7 +444,10 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
         }
         names.clear(); names.putAll(files)
         folders.clear(); folders.putAll(dirs)
-        publishPaths()
+        if (samePaths) {
+            paths = previousPaths
+            ids = previousIds
+        } else publishPaths()
         catalog?.inventory(files.values)
     }
 
@@ -531,7 +573,7 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
         }
     }
     fun requireSettled() {
-        if (Files.exists(journal) || Files.exists(relocation)) throw IOException("Conclua a recuperação antes de continuar.")
+        if (journals().any { Files.exists(it) } || Files.exists(relocation)) throw IOException("Conclua a recuperação antes de continuar.")
     }
 
     fun rejectOverlap(uri: Uri, name: String?) {
@@ -623,9 +665,9 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
 
     // O original permanece intacto até a conferência do temporário. A troca SAF não é atômica.
     private fun replace(old: TreeEntry?, parent: Uri, name: String, raw: ByteArray, expected: String?,
-                        restore: Pair<String, UUID>? = null): TreeEntry {
+                        restore: Pair<String, UUID>? = null, logFile: Path = journal, digest: String = revision(raw)): TreeEntry {
         checkParent(parent)
-        recover()
+        recover(logFile)
         val token = UUID.randomUUID()
         val tmp = "vibrancy-$token.tmp"
         val backup = "vibrancy-$token.bak"
@@ -639,11 +681,11 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
             setProperty("temp", tmp)
             setProperty("backup", backup)
             setProperty("old", expected.orEmpty())
-            setProperty("new", revision(raw))
+            setProperty("new", digest)
             if (old != null && old.path.filenameId() == null && movedIds.contains(old.path))
                 setProperty("binding", old.path)
         }
-        replaceAtomically(journal) { path -> Files.newOutputStream(path).use { log.store(it, null) } }
+        replaceAtomically(logFile) { path -> Files.newOutputStream(path).use { log.store(it, null) } }
         try {
             val stage = create(parent, tmp)
             put(stage, raw)
@@ -660,15 +702,17 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
                 remove(moved)
             }
             confirmBinding(log)
-            Files.deleteIfExists(journal)
+            Files.deleteIfExists(logFile)
             return result
         } catch (error: Exception) {
-            recover()
+            recover(logFile)
             throw error
         }
     }
 
-    private fun confirmBinding(log: Properties) {
+    private val bindingLock = Any()
+
+    private fun confirmBinding(log: Properties) = synchronized(bindingLock) {
         val path = log.getProperty("binding") ?: return
         val edit = movedIds.edit()
         log.getProperty("restoreId")?.let { id ->
@@ -699,9 +743,9 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
         }
     }
 
-    private fun recover() {
-        if (!Files.exists(journal)) return
-        val log = Properties().apply { Files.newInputStream(journal).use { load(it) } }
+    private fun recover(logFile: Path) {
+        if (!Files.exists(logFile)) return
+        val log = Properties().apply { Files.newInputStream(logFile).use { load(it) } }
         val previous = Uri.parse(log.getProperty("parent"))
         if (previous.authority != tree.authority) throw NoteConflict()
         val parent = document(Documents.getDocumentId(previous))
@@ -723,7 +767,7 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
         if (original != null && log.containsKey("binding") && revision(bytes(original)) == log.getProperty("new"))
             confirmBinding(log)
         items[log.getProperty("temp")]?.let(::remove)
-        Files.deleteIfExists(journal)
+        Files.deleteIfExists(logFile)
     }
 
     @Synchronized fun save(note: Note): Note = documentIO {
@@ -794,10 +838,23 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
 
     private fun checkName(parent: Uri, name: String) {
         validateName(name)
-        if (children(parent).any {
-                it.name.pathKey() == name.pathKey() || (physical && name.isNotePath() && it.name.isNotePath() &&
-                    it.name.dropLast(3).trim().pathKey() == name.dropLast(3).trim().pathKey())
-            }) throw NameInUse()
+        val id = Documents.getDocumentId(parent)
+        val uri = Documents.buildChildDocumentsUriUsingTree(tree, id)
+        val columns = arrayOf(D.COLUMN_DOCUMENT_ID, D.COLUMN_DISPLAY_NAME)
+        val key = name.pathKey()
+        val title = if (physical && name.isNotePath()) name.dropLast(3).trim().pathKey() else null
+        val cursor = resolver.query(uri, columns, null, null, null) ?: throw IOException("Pasta inacessível.")
+        cursor.use {
+            while (it.moveToNext()) {
+                val child = it.getString(1) ?: throw IOException("Documento sem nome.")
+                if (child.isEmpty() || child == "." || child == ".." || '/' in child ||
+                    it.getString(0) != childId(id, child)) throw SpaceProblem("Filho fora da pasta esperada.")
+                if (child.pathKey() == key || (title != null && child.isNotePath() &&
+                        child.dropLast(3).trim().pathKey() == title)) throw NameInUse()
+            }
+            if (it.extras.getBoolean(Documents.EXTRA_LOADING) || it.extras.getString(Documents.EXTRA_ERROR) != null)
+                throw IOException("Listagem incompleta. Tente novamente.")
+        }
     }
 
     @Synchronized fun newFolder(path: String): Unit = documentIO {
@@ -1050,7 +1107,31 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
         }
     }
 
-    @Synchronized fun addFile(path: String, raw: ByteArray, identity: Identity? = null): Unit = documentIO {
+    // Apenas notas novas de um ZIP validado. Nenhum auxiliar escreve em names.
+    @Synchronized fun addNotes(batch: List<Pair<String, ByteArray>>, space: Map<String, Identity>?,
+                               executor: BatchExecutor) = documentIO {
+        val logs = journals()
+        val titles = mutableSetOf<Pair<Uri, String>>()
+        val parents = batch.map { (path, _) ->
+            checkSpacePaths(path, boundaries)
+            val parent = existingFolder(path.parentDir())
+            val name = path.substringAfterLast('/')
+            validateName(name)
+            if (!path.isNotePath() || path in names ||
+                !titles.add(parent to name.dropLast(3).trim().pathKey())) throw NameInUse()
+            parent
+        }
+        val written = executor.map(batch) { index, (path, raw) ->
+            val binding = space?.get(path)?.takeIf { it.origin == IdentityOrigin.Binding }?.let { path to it.id }
+            replace(null, parents[index], path.substringAfterLast('/'), raw, null, binding, logs[index]).copy(path = path)
+        }
+        for (file in written) names[file.path] = file
+    }
+
+    @Synchronized fun addFile(path: String, raw: ByteArray, identity: Identity? = null) =
+        publishFile(path, raw, identity, revision(raw))
+
+    private fun publishFile(path: String, raw: ByteArray, identity: Identity?, digest: String): Unit = documentIO {
         checkSpacePaths(path, boundaries)
         val parent = existingFolder(path.parentDir())
         val name = path.substringAfterLast('/')
@@ -1062,20 +1143,22 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
             if (index >= 0) protectAttachments(parts.take(index + 1).joinToString("/"))
         }
         val binding = identity?.takeIf { it.origin == IdentityOrigin.Binding }?.let { path to it.id }
-        names[path] = replace(null, parent, name, raw, null, binding).copy(path = path)
+        names[path] = replace(null, parent, name, raw, null, binding, digest = digest).copy(path = path)
     }
 
-    @Synchronized fun addImage(extension: String, raw: ByteArray): String = documentIO {
+    @Synchronized fun addImage(extension: String? = null, raw: ByteArray): String = documentIO {
         val actual = imageExtension(raw)
-        if (actual != extension) throw InvalidImage()
+        if (extension != null && actual != extension) throw InvalidImage()
         val digest = revision(raw)
         val name = "$digest.$actual"
         val path = "attachments/$name"
         synchronized(imagePublication) {
             discover("attachments")
             folder("attachments")
-            val existing = discover(path)
-            if (existing == null) addFile(path, raw) else {
+            // O nome é um hash conhecido. Evite listar todos os anexos para provar ausência.
+            val existing = names[path] ?: if (hasDocument(existingFolder("attachments"), name))
+                discover(path) ?: throw NoteConflict() else null
+            if (existing == null) publishFile(path, raw, null, digest) else {
                 if (existing.directory) throw ImageMismatch()
                 checkParent(existing.parent)
                 if (!bytes(existing).contentEquals(raw)) throw ImageMismatch()

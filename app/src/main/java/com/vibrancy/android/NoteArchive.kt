@@ -3,6 +3,7 @@ package com.vibrancy.android
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -24,7 +25,9 @@ internal fun prepareArchive(output: Path, store: NoteStore, attachments: Path, v
         return exportCollection(output, version, format, folders, paths, tree::exportIdentities, {
             tree.refresh()
             if (tree.entries() != files) throw NoteConflict()
-        }) { tree.bytes(files.getValue(it)) }
+        }, parallel = { it.isNotePath() && files.getValue(it).stamp.size in 0L..262144L }) {
+            tree.bytes(files.getValue(it))
+        }
     }
     // O legado privado só inclui fotos referenciadas. Nunca incluir órfãos ou rascunhos.
     fun listing(): Set<String> = Files.newDirectoryStream(store.directory, "*.md").use { paths ->
@@ -66,7 +69,7 @@ internal fun prepareArchive(output: Path, store: NoteStore, attachments: Path, v
 
 internal fun exportCollection(output: Path, version: String, format: CollectionFormat, folders: Set<String>,
                               paths: Set<String>, identify: (Map<String, String>) -> Map<String, Identity>,
-                              verifyInventory: () -> Unit, read: (String) -> ByteArray): ArchiveResult {
+                              verifyInventory: () -> Unit, parallel: (String) -> Boolean = { false }, read: (String) -> ByteArray): ArchiveResult {
     val portable = format == CollectionFormat.Portable
     val space = format == CollectionFormat.Space
     if (paths.isEmpty() && folders.isEmpty()) throw IOException("Coleção vazia.")
@@ -85,14 +88,18 @@ internal fun exportCollection(output: Path, version: String, format: CollectionF
         if (!distinct.add(path.pathKey()) || path.pathKey().under(manifestName))
             throw IOException("Caminho reservado ou repetido em $path.")
     }
-    for (path in paths.sorted()) {
-        val raw = read(path)
+    val ordered = paths.sorted()
+    fun readPass(consume: (String, ByteArray) -> Unit) {
+        val iterator = ordered.iterator()
+        orderedReads(4, { if (iterator.hasNext()) iterator.next() else null }, parallel, read, consume)
+    }
+    readPass { path, raw ->
         total += raw.size
         if (total > collectionLimit) throw IOException("Coleção acima de 1 GiB.")
         hashes[path] = revision(raw)
         verifyAddress(path, raw, hashes.getValue(path))
         names[path] = path
-        if (!path.isNotePath()) continue
+        if (!path.isNotePath()) return@readPass
         val text = raw.utf8()
         val ranges = if ("![" in text) literalRanges(text) else null
         for (use in imageUses(text, path, ranges)) {
@@ -124,13 +131,22 @@ internal fun exportCollection(output: Path, version: String, format: CollectionF
         if (temp.toFile().usableSpace < 32L * 1024 * 1024) throw IOException("Espaço insuficiente para preparar a cópia.")
         ZipOutputStream(Files.newOutputStream(temp).buffered()).use { zip ->
             fun entry(path: String, data: ByteArray? = null) {
-                zip.putNextEntry(ZipEntry(path))
+                val item = ZipEntry(path)
+                // Não recomprimir anexos grandes já compactados. BMP ainda se beneficia de DEFLATE.
+                if (data != null && data.size >= 64 * 1024 && path.isImagePath() &&
+                    !path.endsWith(".bmp", ignoreCase = true)) {
+                    item.method = ZipEntry.STORED
+                    item.size = data.size.toLong()
+                    item.compressedSize = item.size
+                    item.crc = CRC32().apply { update(data) }.value
+                }
+                zip.putNextEntry(item)
                 if (data != null) zip.write(data)
                 zip.closeEntry()
             }
             for (folder in folders) entry("$folder/")
-            for ((path, name) in names) {
-                val raw = read(path)
+            readPass { path, raw ->
+                val name = names.getValue(path)
                 if (revision(raw) != hashes[path]) throw NoteConflict()
                 val data = portableBytes(path, raw, links[path].orEmpty(), names)
                 if (verifier != null && name.isNotePath()) {

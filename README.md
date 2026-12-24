@@ -14,11 +14,11 @@ Seu espaço pessoal para escrever, organizar ideias e conectar notas no Android.
 
 As imagens mostram dados de exemplo.
 
-## Preview 0.13.9-b.6
+## Preview 0.13.9-b.7
 
-[Baixar a preview para Android](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9-b.6) · [Consultar o código desta versão](https://github.com/vni-l/Vibrancy/tree/v0.13.9-b.6)
+[Baixar a preview para Android](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9-b.7) · [Consultar o código desta versão](https://github.com/vni-l/Vibrancy/tree/v0.13.9-b.7)
 
-Este guia descreve a **b.6**. A [release principal 0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) continua disponível separadamente. A mudança central da preview é que a Biblioteca acompanha os arquivos e as pastas que você vê no Android.
+Este guia descreve a **b.7**. A [release principal 0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) continua disponível separadamente. A b.7 mantém a estrutura de pastas da b.6 e acelera a restauração em lote, a atualização do inventário e a exportação de coleções com imagens. A Biblioteca continua acompanhando as pastas do Android. [Veja os resultados no Galaxy A06](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9-b.7).
 
 ## O que você pode fazer
 
@@ -121,7 +121,7 @@ No primeiro acesso, o app apresenta suas ferramentas e permite escolher nome, fo
 
 ## Instalar
 
-O app requer **Android 8.0 ou posterior**. Baixe o APK nos arquivos da [preview b.6](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9-b.6) e abra-o no Android. Confira se o instalador oferece uma atualização. Para atualizar, o pacote e o certificado precisam ser compatíveis e o código da versão precisa avançar. Faça um backup antes de trocar de versão. Desinstalar apaga os dados privados do app.
+O app requer **Android 8.0 ou posterior**. Baixe o APK nos arquivos da [preview b.7](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9-b.7) e abra-o no Android. Confira se o instalador oferece uma atualização. Para atualizar, o pacote e o certificado precisam ser compatíveis e o código da versão precisa avançar. Faça um backup antes de trocar de versão. Desinstalar apaga os dados privados do app.
 
 ## Canais de desenvolvimento e distribuição
 
@@ -132,7 +132,7 @@ O app requer **Android 8.0 ou posterior**. Baixe o APK nos arquivos da [preview 
 | Candidata estável | `x.y.z-rc.N` | Validação final; APKs em `Beta-teste/Rc-estável/`. |
 | Estável oficial | `x.y.z` | Distribuição estável; APKs em `Oficial-release/`. |
 
-As pastas são locais e ignoradas pelo Git. Versões anteriores, incluindo a preview `0.13.9.b.3`, conservam seus identificadores históricos. Beta e RC usam o pacote oficial com assinatura de desenvolvimento compatível; a chave de produção pode exigir migração para a estável. A atualização também exige um `versionCode` superior. Consulte [versões, assinatura e comandos](https://github.com/vni-l/Vibrancy/blob/v0.13.9-b.6/VERSOES.md).
+As pastas são locais e ignoradas pelo Git. Versões anteriores, incluindo a preview `0.13.9.b.3`, conservam seus identificadores históricos. Beta e RC usam o pacote oficial com assinatura de desenvolvimento compatível; a chave de produção pode exigir migração para a estável. A atualização também exige um `versionCode` superior. Consulte [versões, assinatura e comandos](https://github.com/vni-l/Vibrancy/blob/v0.13.9-b.7/VERSOES.md).
 
 ## Compilar e verificar
 
@@ -144,7 +144,7 @@ O projeto usa Kotlin, Jetpack Compose e Material 3. Prepare JDK 21, Android SDK 
 ./gradlew :app:archiveLab -PvibrancyLab="$LAB" -PvibrancyVersionCode="$CODE"
 ```
 
-Para reproduzir o código desta preview, consulte a tag `v0.13.9-b.6`. A primeira compilação baixa as dependências. No Windows, use `gradlew.bat`. A Lab usa um pacote separado com sufixo `.lab`. O isolamento do pacote não impede que duas instalações acessem os mesmos arquivos se você autorizar a mesma raiz. Use uma pasta exclusiva para testes.
+Para reproduzir o código desta preview, consulte a tag `v0.13.9-b.7`. A primeira compilação baixa as dependências. No Windows, use `gradlew.bat`. A Lab usa um pacote separado com sufixo `.lab`. O isolamento do pacote não impede que duas instalações acessem os mesmos arquivos se você autorizar a mesma raiz. Use uma pasta exclusiva para testes.
 
 ## Estrutura do código
 
@@ -159,4 +159,4 @@ Para reproduzir o código desta preview, consulte a tag `v0.13.9-b.6`. A primeir
 | ZIP e anexos | `NoteArchive`, `CollectionZip`, `PortableLinks`, `ContentImage` | Verificam referências e imagens, montam o pacote e validam os arquivos restaurados. |
 | Build e entrega | `app/build.gradle.kts`, `scripts/package-lab.py`, `scripts/package-update.py`, `app/src/productionProfiles/` | Configuram variantes, validam os APKs e mantêm o perfil de execução otimizado. |
 
-Consulte a [arquitetura da b.6](https://github.com/vni-l/Vibrancy/blob/v0.13.9-b.6/docs/arquitetura.md) e o [histórico de builds](https://github.com/vni-l/Vibrancy/blob/v0.13.9-b.6/VERSOES.md). O código Android fica em `app/src/main/java/com/vibrancy/android/` e os testes JVM em `app/src/test/`.
+Consulte a [arquitetura da b.7](https://github.com/vni-l/Vibrancy/blob/v0.13.9-b.7/docs/arquitetura.md) e o [histórico de builds](https://github.com/vni-l/Vibrancy/blob/v0.13.9-b.7/VERSOES.md). O código Android fica em `app/src/main/java/com/vibrancy/android/` e os testes JVM em `app/src/test/`.

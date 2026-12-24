@@ -21,6 +21,7 @@ class DistributionTest(unittest.TestCase):
             target = lab.archive_path(root, version, "a")
             self.assertEqual(target.parent, root / "Lab/Lab-b.6")
             self.assertEqual(lab.archive_path(root, "0.13.9-b.5-lab.1", "a").parent, root / "Lab")
+            self.assertEqual(lab.archive_path(root, "0.13.9-b.7-lab.1", "a").parent, root / "Lab/Lab-b.7")
             target.parent.mkdir(parents=True)
             target.touch()
             for archived in (target, root / "Lab" / target.name):

@@ -360,7 +360,6 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                                 ?: throw IOException("Imagem indisponível.")
                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
-                            val ext = imageExtension(raw)
                             if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outMimeType == null)
                                 throw InvalidImage()
                             while (maxOf(bounds.outWidth, bounds.outHeight) / bounds.inSampleSize.coerceAtLeast(1) > 512)
@@ -369,7 +368,7 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                             BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)?.recycle() ?: throw InvalidImage()
                             // O armazenamento pode devolver uma cópia idêntica já existente.
                             if (crossesRoot(draft.body, draft.directory.child("note.md"))) throw SpaceProblem(rootWarning)
-                            val name = active.addImage(ext, raw)
+                            val name = active.addImage(raw = raw)
                             val source = active.paths[draft.id] ?: draft.directory.child("note.md")
                             val ref = relativePath(source, "attachments/$name")
                             NoteEmbed(EmbedKind.Image, UUID.nameUUIDFromBytes(ref.toByteArray()), ref)

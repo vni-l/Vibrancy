@@ -30,6 +30,64 @@ public class Integration {
             for(Path p:paths.toList()) Files.copy(p,to.resolve(from.relativize(p)));
         }
     }
+    static void batchImport(Path dir) throws Exception {
+        var source=new TreeStorage(ctx,Uri.parse("primary:sandbox"),null,true).authorize(3,"Batch");
+        source.refresh();
+        for (int i=0;i<7;i++)
+            source.save(new Note(UUID.randomUUID(),"N"+i,"Conteúdo "+i,0,null,null,"",null));
+        source.addFile("Livre.md","Texto".getBytes(),null);
+        var store=new NoteStore(dir);
+        store.setTree$app(source);
+        var zip=dir.resolve("Batch.me");
+        NoteArchiveKt.prepareArchive(zip,store,dir,"lab2",CollectionFormat.Space);
+        var plan=CollectionZipKt.inspectZip(zip,Map.of(),(i,j)->kotlin.Unit.INSTANCE);
+        var dest=new TreeStorage(ctx,Uri.parse("primary:sandbox"),null,true).authorize(3,"RestoredBatch");
+        var root=volume.resolve("sandbox/RestoredBatch");
+        var resolver=ctx.getContentResolver();
+        resolver.outputFailure=new IOException("interrupted batch");
+        denied(()->CollectionZipKt.importSpace(dest,zip,plan,()->kotlin.Unit.INSTANCE));
+        resolver.outputFailure=null;
+        dest.requireSettled();
+        try(var children=Files.list(root)) {
+            check(children.noneMatch(p->p.toString().endsWith(".tmp")));
+        }
+        CollectionZipKt.importSpace(dest,zip,plan,()->kotlin.Unit.INSTANCE);
+        check(dest.inventory().size()==8);
+        for(int i=0;i<7;i++) {
+            var id=source.getIds().get("N"+i+".md");
+            check(dest.read(id).getBody().equals("Conteúdo "+i));
+        }
+        var ids=dest.getIds();
+        var first=dest.lookup("N0.md");
+        Files.writeString(root.resolve("Livre.md"),"novo texto");
+        dest.refresh();
+        check(dest.getIds()==ids && dest.lookup("N0.md")==first);
+        check(dest.read(ids.get("Livre.md")).getBody().equals("novo texto"));
+        Files.move(root.resolve("Livre.md"),root.resolve("Nova.md"));
+        dest.refresh();
+        check(!dest.getIds().containsKey("Livre.md") && dest.getIds().containsKey("Nova.md"));
+        Files.writeString(root.resolve("N0.md"),"externo");
+        dest.refresh();
+        check(dest.getIdentityWarning()!=null && !dest.getIds().containsKey("N0.md"));
+        // Simule a queda do processo com os dois registros auxiliares pendentes.
+        for(int i=1;i<=2;i++) {
+            var log=new Properties();
+            log.setProperty("parent","primary:sandbox/RestoredBatch");
+            log.setProperty("name","Pendente"+i+".md");
+            log.setProperty("temp","pendente"+i+".tmp");
+            log.setProperty("backup","pendente"+i+".bak");
+            log.setProperty("old","");
+            Files.createFile(root.resolve(log.getProperty("temp")));
+            try(var out=Files.newOutputStream(dir.resolve("private/import-"+i+"-"+dest.getScope()))) {
+                log.store(out,null);
+            }
+        }
+        denied(dest::requireSettled);
+        dest.refresh();
+        dest.requireSettled();
+        check(Files.notExists(root.resolve("pendente1.tmp")) && Files.notExists(root.resolve("pendente2.tmp")));
+    }
+
     public static void main(String[] args) throws Exception {
         Path dir=Files.createTempDirectory(Path.of(args[0]),"saf-");
         volume=Files.createDirectory(dir.resolve("volume"));
@@ -37,6 +95,7 @@ public class Integration {
         var resolver=ctx.getContentResolver();
         var parent=Files.createDirectory(volume.resolve("parent"));
         Files.createDirectory(volume.resolve("sandbox"));
+        batchImport(dir);
         var physical=new TreeStorage(ctx,Uri.parse("primary:sandbox"),null,true).authorize(3,"Physical");
         physical.refresh();
         String yaml="---\r\nx: 1\r\n---\r\n# Cabeçalho\r\nTexto?";

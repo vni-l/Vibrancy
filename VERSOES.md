@@ -1,5 +1,33 @@
 # Versões e distribuição do Vibrancy
 
+## Beta 0.13.9-b.7
+
+24/12/2026 · Preview, código 70, pacote `com.local.notedesk.android`. Promoção da Lab.3 com R8, redução de recursos e Baseline Profile. APK em `Beta-teste/Vibrancy-0.13.9-b.7.apk`. Mantém a organização da b.6. Os resultados abaixo foram medidos em builds de teste, com dados sintéticos. Lint Beta com zero erros e nove avisos.
+
+SHA-256 · `67a83057bc9802a01726daef9063413773de4d3b8e4aefcf96ef40db6abbf4da`
+
+## Lab.3 da b.7
+
+24/12/2026 · `0.13.9-b.7-lab.3`, código 69, arquivada em `Lab/Lab-b.7/` e instalada no A06 sobre a Lab.2. A exportação lê até quatro notas pequenas por vez e grava imagens de pelo menos 64 KiB sem recompressão, exceto BMP. A leitura do ZIP usa o tamanho declarado com conferência de limites, fim do arquivo e CRC. O editor evita validar o formato duas vezes e a gravação reutiliza o SHA-256 do anexo no registro de recuperação.
+
+Em builds Lab temporárias no A06 com 500 notas e 24 PNGs sintéticos, a mediana de três preparações do ZIP caiu de 20,50 s para 11,56 s. O ZIP cresceu 1,4%. Os 524 arquivos da cópia final coincidiram byte a byte com o conjunto original. Uma rodada por versão para inserir os 24 anexos (11,82 s → 10,41 s) e reinseri-los (2,38 s → 2,22 s), sem duplicação. A leitura verificada dos 24 PNGs passou de 2,22 s para 2,28 s na mediana de três rodadas. Medições do armazenamento, sem seletor ou renderização do editor. 153 testes unitários e 142 verificações SAF aprovados.
+
+SHA-256 · `6350f4927b0f7a847cf69b67973599f737befe9cc6ecdeeaeba90414170f6506`
+
+## Lab.2 da b.7
+
+24/12/2026 · `0.13.9-b.7-lab.2`, código 68, arquivada em `Lab/Lab-b.7/` e instalada no A06. Importação de até três notas de 256 KiB cada por lote, com recuperação independente. Imagens e notas maiores seguem em série. O inventário confere todas as pastas, consulta até quatro em paralelo e reaproveita entradas e mapas de identidade válidos.
+
+No A06, os testes em raízes isoladas com 250, 500 e 1.000 notas passaram na b.6 e nas duas Labs da b.7. Os arquivos coincidiram por SHA-256. Com 1.000 notas e 40 PNGs, a Lab.2 importou em 170,33 s e atualizou o inventário após edição externa em 1,47 s (mediana de três consultas). Uma importação por tamanho e versão em builds de teste equivalentes.
+
+SHA-256 · `6957e86febfb304f904c6b2850aec1b957878dfb22242ecbeb7d4102e5c5e6df`
+
+## Lab.1 da b.7
+
+24/12/2026 · `0.13.9-b.7-lab.1`, código 67, arquivada em `Lab/Lab-b.7/`. Pacote depurável separado da Beta. Leituras SAF em pares na varredura, na exportação e na validação final da restauração. Consultas reduzidas para conferir nomes e localizar anexos. A série b.7 começa com os padrões Gradle atualizados. Informe outro número de Lab e código para o próximo APK.
+
+SHA-256 · `b2bf841ff3c570f7b86c5ac68b6979a2f0a4c17e23836547bc8de10fc185f5c8`
+
 ## Beta local 0.13.9-b.6 e Lab.10
 
 24/12/2026 · Beta otimizada, código 66, em Beta-teste/Vibrancy-0.13.9-b.6.apk. Arquivos novos usam o título físico. Notas UUID.md da b.5 com cabeçalho inicial preservam o título interno. O pacote independente de validação com código 65 foi removido. O código 63 identificou a candidata interna anterior, não distribuída.

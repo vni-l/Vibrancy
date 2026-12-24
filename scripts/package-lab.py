@@ -11,7 +11,8 @@ import zipfile
 
 def archive_path(root, version, digest):
     lab = root / "Lab"
-    folder = lab / "Lab-b.6" if version.startswith("0.13.9-b.6-lab.") else lab
+    series = re.match(r"0\.13\.9-b\.([67])-lab\.", version)
+    folder = lab / f"Lab-b.{series[1]}" if series else lab
     name = f"Vibrancy-{version}-{digest}.apk"
     # A série começou na raiz. Verificar ambos os locais antes de criar um novo arquivo.
     existing = list(lab.rglob(f"Vibrancy-{version}-*.apk"))

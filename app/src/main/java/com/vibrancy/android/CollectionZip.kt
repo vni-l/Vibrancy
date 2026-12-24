@@ -11,6 +11,7 @@ import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
+private const val smallNoteLimit = 256 * 1024
 internal const val noteLimit = 8 * 1024 * 1024
 internal const val imageLimit = 16 * 1024 * 1024
 internal const val collectionLimit = 1024L * 1024 * 1024
@@ -30,9 +31,10 @@ internal fun InputStream.boundedBytes(limit: Int): ByteArray {
 
 internal fun InputStream.verifiedBytes(limit: Int, expected: Long): ByteArray {
     if (expected > limit) throw IOException("Arquivo acima do limite de leitura.")
-    val data = boundedBytes(limit)
-    if (expected >= 0 && data.size.toLong() != expected)
-        throw IOException("Leitura incompleta. Confira o armazenamento e tente novamente.")
+    if (expected < 0) return boundedBytes(limit)
+    val data = ByteArray(expected.toInt())
+    java.io.DataInputStream(this).readFully(data)
+    if (read() != -1) throw IOException("Tamanho divergente. Confira o armazenamento e tente novamente.")
     return data
 }
 
@@ -140,7 +142,7 @@ private fun ZipFile.payload(entry: ZipEntry): ByteArray {
     val limit = if (entry.name.isNotePath()) noteLimit else imageLimit
     valid(entry.size in 0..limit.toLong() && entry.compressedSize >= 0 &&
         entry.size <= maxOf(1048576L, entry.compressedSize * 1500))
-    val raw = getInputStream(entry).use { it.boundedBytes(limit) }
+    val raw = getInputStream(entry).use { it.verifiedBytes(limit, entry.size) }
     valid(raw.size.toLong() == entry.size && CRC32().apply { update(raw) }.value == entry.crc)
     return raw
 }
@@ -271,15 +273,35 @@ internal fun TreeStorage.importSpace(file: Path, plan: ZipPlan, check: () -> Uni
     if (entries().values.any { it.path != "attachments" || !it.directory } || nestedCount != 0)
         throw IOException("Escolha uma pasta nova para importar.")
     validateRestore(plan)
-    restoreZip(file, plan, { path ->
-        if (lookup(path)?.directory != true) newFolder(path)
-    }, { path, raw -> addFile(path, raw, plan.space?.get(path)) }) { _, _ -> check() }
+    BatchExecutor(importWidth).use { executor ->
+        val batch = mutableListOf<Pair<String, ByteArray>>()
+        fun flush() {
+            if (batch.isEmpty()) return
+            check()
+            addNotes(batch, plan.space, executor)
+            batch.clear()
+        }
+        restoreZip(file, plan, { path ->
+            if (lookup(path)?.directory != true) newFolder(path)
+        }, { path, raw ->
+            if (path.isNotePath() && raw.size <= smallNoteLimit) {
+                batch.add(path to raw)
+                if (batch.size == importWidth) flush()
+            } else {
+                flush()
+                addFile(path, raw, plan.space?.get(path))
+            }
+        }) { _, _ -> check() }
+        flush()
+    }
     refresh()
     checkRestoredSpace(plan)
     verifyUnion(plan, emptyMap())
-    for ((path, hash) in plan.hashes) {
-        check()
-        val entry = lookup(path) ?: throw NoteConflict()
-        if (revision(bytes(entry)) != hash) throw NoteConflict()
+    val restored = entries()
+    val paths = plan.hashes.keys.iterator()
+    orderedReads(width = 4, next = { check(); if (paths.hasNext()) paths.next() else null },
+        parallel = { it.isNotePath() && restored[it]?.stamp?.size in 0L..smallNoteLimit.toLong() },
+        read = { revision(bytes(restored[it] ?: throw NoteConflict())) }) { path, hash ->
+        if (hash != plan.hashes[path]) throw NoteConflict()
     }
 }
