@@ -28,8 +28,8 @@ internal enum class WelcomeFeature(
     ),
     Files(
         "Leve suas notas com você",
-        "Suas notas ficam neste dispositivo. Use Ajustes para importar Markdown ou exportar uma cópia.",
-        listOf("Ajustes", "Importar Markdown", "Exportar meu conhecimento"),
+        "Suas notas ficam neste dispositivo. Use Ajustes para restaurar uma coleção ou exportar uma cópia.",
+        listOf("Ajustes", "Restaurar ou importar", "Exportar espaço"),
     ),
 }
 

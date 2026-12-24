@@ -1,5 +1,13 @@
 # Versões e distribuição do Vibrancy
 
+## Beta local 0.13.9-b.6 e Lab.10
+
+24/12/2026 · Beta otimizada, código 66, em Beta-teste/Vibrancy-0.13.9-b.6.apk. Arquivos novos usam o título físico. Notas UUID.md da b.5 com cabeçalho inicial preservam o título interno. O pacote independente de validação com código 65 foi removido. O código 63 identificou a candidata interna anterior, não distribuída.
+
+24/12/2026 · 0.13.9-b.6-lab.10 arquivada com código 64. Compatibilidade de títulos da b.5 sem conversão.
+
+22/12/2026 · 0.13.9-b.6-lab.9 arquivada com código 62. Removida a importação avulsa de Markdown dos Ajustes.
+
 ## Lab.8 da b.6
 
 0.13.9-b.6-lab.8 arquivada em 22/12/2026 com código 61 e vibrancyLab=8. Capturas JPEG e PNG com metadados finais.

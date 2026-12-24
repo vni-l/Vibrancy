@@ -12,6 +12,23 @@ class PhysicalNotesTest {
         java.nio.file.Files.writeString(path, "${draft.id}\nr 1\n# Antigo\n\nTexto")
         assertEquals("Texto", DraftStore(path).read()?.body)
     }
+    @Test fun legacyHeadingSurvivesEditsAndDrafts() {
+        val id = java.util.UUID.randomUUID()
+        val body = "Texto\r\n![Imagem](../attachments/foto.png)"
+        val raw = "# Viagem antiga\r\n\r\n$body"
+        val note = Markdown.physicalNote(id, "$id.md", raw, 1, "rev", "Pasta")
+        assertEquals("Viagem antiga", note.title)
+        assertEquals(body, note.body)
+        assertEquals(raw, Markdown.sharedBytes(note).utf8())
+        val drafts = DraftStore(java.nio.file.Files.createTempDirectory("legacy").resolve("draft"))
+        drafts.write(note.copy(title = "Passeio", body = "$body!"))
+        assertEquals("# Passeio\r\n\r\n$body!", Markdown.sharedBytes(drafts.read()!!).utf8())
+        val normal = Markdown.physicalNote(id, "Diário.md", raw, 1, "rev", "")
+        assertEquals("Diário", normal.title)
+        assertEquals(raw, normal.body)
+        assertEquals(body, Markdown.physicalNote(id, "$id.md", body, 1, "rev", "").body)
+    }
+
     @Test fun titles() {
         assertEquals("Avó", physicalTitle(" Avo\u0301 "))
         assertNotEquals("Avó".pathKey(), "Avo".pathKey())

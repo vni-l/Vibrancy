@@ -65,7 +65,7 @@ data class NotesState(
 
 class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
     private val storage = app.getSharedPreferences("storage", 0)
-    val physical = app.packageName.endsWith(".lab")
+    val physical = true
     private val active = storage.getString("tree", null)?.let {
         TreeStorage(app, Uri.parse(it), storage.getString("base", null), physical)
     }
@@ -950,14 +950,14 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
             val draft = state.value.draft ?: return false
             state.update { it.copy(saving = true) }
             try {
-                val pendingTitle = active?.physical == true && draft.confirmedName?.dropLast(3) != draft.title
+                val pendingTitle = active?.physical == true && !draft.hasLegacyHeading &&
+                    draft.confirmedName?.dropLast(3) != draft.title
                 val bodyFirst = pendingTitle && draft.confirmedName != null &&
                     withContext(Dispatchers.Default) { revision(draft.body.toByteArray()) != draft.revision }
                 val saved = withContext(Dispatchers.IO) {
                     drafts.write(draft)
                     if (bodyFirst) return@withContext store.saveDraft(draft.copy(title = requireNotNull(draft.confirmedName).dropLast(3)))
-                    if (active?.physical == true && !confirmTitle &&
-                        (draft.confirmedName == null || draft.confirmedName.dropLast(3) != draft.title))
+                    if (pendingTitle && !confirmTitle)
                         return@withContext null
                     store.saveDraft(draft)
                 }
@@ -1052,39 +1052,6 @@ class NotesViewModel(private val app: Application) : AndroidViewModel(app) {
                         "A pasta atual será preservada. Confirme criando uma nova pasta.") }
             } catch (e: IOException) {
                 state.update { it.copy(storageBusy = false, storageMessage = e.message) }
-            }
-        }
-    }
-
-    fun importPage(uri: Uri, completed: (String) -> Unit) {
-        if (state.value.busy) return
-        state.update { it.copy(busy = true) }
-        viewModelScope.launch {
-            try {
-                val (imported, header) = writes.withLock {
-                    withContext(Dispatchers.IO) {
-                        val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                        val input = app.contentResolver.openInputStream(uri) ?: throw IOException("Arquivo inacessível.")
-                        if (active == null) store.save(input.use { readImportedNote(it, name) })
-                        else {
-                            val raw = input.use { it.boundedBytes(noteLimit) }
-                            val note = if (physical) Note(title = name.orEmpty().substringBeforeLast('.'), body = raw.utf8())
-                                else Markdown.sharedNote(UUID.randomUUID(), raw.utf8(), System.currentTimeMillis(), "", "")
-                            active.save(note.copy(revision = null))
-                        }
-                    }.let { it to indexSaved(it) }
-                }
-                editHistory.clear()
-                historyPage = imported.id
-                state.update { it.copy(canUndo = false, canRedo = false, redoCaret = null, notes = it.notes.withHeader(header), draft = imported, noteHistory = emptyList(), error = null) }
-                completed("Página importada")
-            } catch (error: IOException) {
-                completed("Não foi possível importar. ${error.message.orEmpty()}")
-            } catch (_: SecurityException) {
-                completed("Sem acesso ao arquivo selecionado.")
-            } finally {
-                state.update { it.copy(busy = false) }
             }
         }
     }

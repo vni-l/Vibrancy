@@ -1,5 +1,9 @@
 # Arquitetura e estrutura do código do Vibrancy
 
+## Beta 0.13.9-b.6 · compatibilidade de leitura e gravação
+
+A Beta e a Lab usam TreeStorage em modo físico. Markdown.physicalNote reconhece a combinação de UUID.md com H1 inicial da b.5 e separa o título do corpo. O nome confirmado continua sendo o UUID.md. O editor não agenda uma troca de nome para essa combinação. Markdown.sharedBytes recompõe o cabeçalho com o separador original ao editar. Nos demais arquivos, o nome físico fornece o título e o corpo inclui todo o Markdown. A seleção da raiz não dispara conversão.
+
 ## Lab.5 · raiz única
 
 A inicialização consulta a concessão SAF e a pasta selecionada. Sem raiz ou com falha de leitura, StorageSetup apresenta um diálogo. A Biblioteca vem da árvore física. Uma pasta sem marcador pode ser aberta sem conversão. Novas raízes criadas pelo app recebem marcador. A restauração usa TreeStorage.importSpace e recusa uma coleção ocupada. A interface de migração, o planejamento de conversão, a galeria, a lixeira e a rota antiga de mesclagem de ZIP foram retirados. A manutenção privada antiga e a persistência da biblioteca lógica sobrevivem somente em testes. Os registros históricos abaixo descrevem a Lab.4.

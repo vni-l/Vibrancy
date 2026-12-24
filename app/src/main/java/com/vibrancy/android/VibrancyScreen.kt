@@ -112,7 +112,7 @@ private enum class HomeTip(val title: String, val message: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: () -> Unit, export: (NoteHeader?, CollectionFormat) -> Unit) {
+fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, export: (NoteHeader?, CollectionFormat) -> Unit) {
     val state by model.ui.collectAsStateWithLifecycle()
     val draft = state.draft
     val duplicateTitle = remember(draft?.title, draft?.directory, draft?.id, draft?.revision, state.notes, model.physical) {
@@ -209,7 +209,6 @@ fun VibrancyScreen(model: NotesViewModel, choosePhoto: () -> Unit, importPage: (
                 onBack = { settings = false },
                 onProfile = { editingWorkspace = true },
                 onTheme = model::theme,
-                onImport = { settings = false; importPage() },
                 onRestore = { settings = false; chooseZip() },
                 onExportPage = { selectingExport = true },
                 onExportAll = { export(null, it) },
@@ -506,7 +505,7 @@ private fun RecentNotes(
     val colors = MaterialTheme.colorScheme
     if (!state.busy && !state.indexing && !searching && home.pages.isEmpty() && state.error == null) {
         Text(
-            if (query.isBlank()) "Crie sua primeira página ou importe um arquivo Markdown."
+            if (query.isBlank()) "Crie sua primeira página."
             else "Nenhuma página encontrada.",
             Modifier.padding(vertical = 20.dp),
             color = colors.onSurfaceVariant,

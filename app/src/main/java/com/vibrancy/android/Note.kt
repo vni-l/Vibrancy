@@ -19,12 +19,22 @@ data class Note @JvmOverloads constructor(
     val exportName get() = displayTitle.replace(Regex("""[\p{Cntrl}/\\:*?"<>|]"""), "_").take(80) + ".md"
 }
 
+// Na b.5 o UUID identifica o arquivo e o primeiro H1 guarda o título.
+internal val Note.hasLegacyHeading: Boolean
+    get() = headingBreak != null && confirmedName?.filenameId() != null
+
 object Markdown {
+    internal fun physicalNote(id: UUID, name: String, text: String, time: Long, hash: String, directory: String): Note {
+        if (name.filenameId() != null && text.startsWith("# "))
+            return sharedNote(id, text, time, hash, directory).copy(confirmedName = name)
+        return Note(id, name.dropLast(3), text, time, hash, null, directory, null, name)
+    }
+
     private val breaks = Regex("[\\r\\n]")
     fun encode(note: Note): String = "# ${note.title.replace(breaks, " ")}\n\n${note.body}"
 
     internal fun sharedBytes(note: Note): ByteArray {
-        if (note.confirmedName != null) return note.body.toByteArray()
+        if (note.confirmedName != null && !note.hasLegacyHeading) return note.body.toByteArray()
         if (note.headingBreak == null && note.title.isEmpty()) return note.body.toByteArray()
         val separator = note.headingBreak?.takeUnless { it.isEmpty() && note.body.isNotEmpty() } ?: "\n\n"
         return ("# " + note.title.replace(breaks, " ") + separator + note.body).toByteArray()

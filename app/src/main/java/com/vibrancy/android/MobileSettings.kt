@@ -24,7 +24,6 @@ internal fun MobileSettings(
     onBack: () -> Unit,
     onProfile: () -> Unit,
     onTheme: (Boolean) -> Unit,
-    onImport: () -> Unit,
     onRestore: () -> Unit,
     onExportPage: () -> Unit,
     onExportAll: (CollectionFormat) -> Unit,
@@ -89,8 +88,6 @@ internal fun MobileSettings(
                     }
                 }
                 SettingsSection("Arquivos") {
-                    SettingsAction("Importar Markdown", "Criar uma nova nota a partir de um arquivo", enabled = !state.busy, onClick = onImport)
-                    HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
                     if (state.location != null) {
                         SettingsAction("Restaurar ou importar", "Conferir um espaço .me ou uma coleção ZIP", enabled = !state.busy, onClick = onRestore)
                         HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))

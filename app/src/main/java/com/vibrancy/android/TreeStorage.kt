@@ -578,8 +578,8 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
         }
         val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(raw)).toString()
         val time = file.stamp.updatedAt
-        if (physical) return observed(Note(id, file.name.dropLast(3), text, time, hash, null,
-            file.path.parentDir(), null, file.name), file)
+        if (physical) return observed(Markdown.physicalNote(id, file.name, text, time, hash,
+            file.path.parentDir()), file)
         return Markdown.sharedNote(id, text, time, hash, file.path.parentDir())
     }
 
@@ -731,7 +731,8 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
         val old = notes[note.id]
         if ((old == null) != (note.revision == null)) throw NoteConflict()
         if (old == null && identities.values.any { it.id == note.id }) throw NoteConflict()
-        val requested = if (!physical) null else if (old != null && note.title == old.name.dropLast(3)) old.name
+        val legacy = physical && old != null && note.hasLegacyHeading
+        val requested = if (!physical) null else if (old != null && (legacy || note.title == old.name.dropLast(3))) old.name
             else physicalTitle(note.title) + ".md"
         if (physical && old != null && (old.name != note.confirmedName || note.directory != old.path.parentDir())) throw NoteConflict()
         if (physical && old == null) {
@@ -740,7 +741,7 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
             if (path.filenameId() != null || movedIds.contains(path))
                 throw IOException("Nome com vínculo anterior. Escolha outro título.")
         }
-        val raw = if (physical) note.body.toByteArray() else Markdown.sharedBytes(note)
+        val raw = if (physical && !legacy) note.body.toByteArray() else Markdown.sharedBytes(note)
         if (raw.size > noteLimit) throw IOException("Nota grande demais para editar neste aparelho.")
         if (physical && old != null && old.name != requested) {
             val current = read(note.id)
@@ -768,7 +769,7 @@ internal class TreeStorage @JvmOverloads constructor(private val context: Contex
             publishPaths()
         }
         val saved = note.copy(updatedAt = result.stamp.updatedAt, revision = revision(raw))
-        if (!physical) saved else observed(saved.copy(title = name.dropLast(3), confirmedName = name,
+        if (!physical) saved else observed(saved.copy(title = if (legacy) saved.title else name.dropLast(3), confirmedName = name,
             createdAt = if (old == null) result.stamp.updatedAt else note.createdAt), result)
     }
 

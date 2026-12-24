@@ -28,10 +28,6 @@ class MainActivity : ComponentActivity() {
     private val exportSpace = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
         model.finishExport(it, ::exportResult)
     }
-    private val importPage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) model.importPage(uri, ::message)
-    }
-
     private val choosePhoto = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) model.chooseWorkspacePhoto(uri) { message("Não foi possível usar essa foto.") }
     }
@@ -61,7 +57,6 @@ class MainActivity : ComponentActivity() {
             VibrancyScreen(
                 model = model,
                 choosePhoto = { choosePhoto.launch("image/*") },
-                importPage = { importPage.launch(arrayOf("*/*")) },
                 export = { note, format ->
                     model.prepareExport(
                         note, format,
