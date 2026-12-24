@@ -103,7 +103,9 @@ internal fun LibraryScreen(
     val byKey = remember(paths) { paths.keys.associateBy { "folder:$it" } }
     val noteKeys = remember(notes) { notes.associateBy { it.id.toString() } }
     fun folderInset(folderPath: String) = if (physical && !searching) {
-        (folderPath.count { it == '/' }.coerceAtMost(3) * 16).dp
+        // A segunda subpasta define o alinhamento dos níveis seguintes.
+        // O mesmo recuo também delimita a área de arraste.
+        (folderPath.count { it == '/' }.coerceAtMost(2) * 16).dp
     } else 0.dp
     fun rowAt(point: Offset): String? {
         val layout = listState.layoutInfo

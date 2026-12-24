@@ -132,8 +132,22 @@ class NoteStore(val directory: Path) {
 
 }
 
-internal fun revision(bytes: ByteArray): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+internal fun revision(bytes: ByteArray) = hexDigest(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+internal fun streamRevision(stream: java.io.InputStream): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(65536)
+    stream.use {
+        while (true) {
+            val count = it.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return hexDigest(digest.digest())
+}
+
+private fun hexDigest(digest: ByteArray): String {
     val digits = "0123456789abcdef"
     return buildString(digest.size * 2) {
         for (byte in digest) {

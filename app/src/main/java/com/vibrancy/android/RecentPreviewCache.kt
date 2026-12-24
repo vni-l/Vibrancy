@@ -20,13 +20,13 @@ internal class RecentPreviewCache(
     private val capacity: Int = 48,
     private val load: suspend (NoteHeader) -> IndexedPreview? = { null },
 ) {
-    data class Key(val id: UUID, val revision: String, val expanded: Boolean, val includeDetails: Boolean, val colors: ColorScheme)
+    data class Key(val id: UUID, val revision: String, val expanded: Boolean, val includeDetails: Boolean, val colors: ColorScheme, val title: String = "", val directory: String = "")
 
     private val previews = LinkedHashMap<Key, RecentPreview>(capacity, 0.75f, true)
     private val preparationLocks = Array(16) { Mutex() }
 
     suspend fun prepare(note: NoteHeader, expanded: Boolean, includeDetails: Boolean, colors: ColorScheme): RecentPreview? {
-        val key = Key(note.id, note.revision, expanded, includeDetails, colors)
+        val key = Key(note.id, note.revision, expanded, includeDetails, colors, note.title, note.directory)
         get(key)?.let { return it }
         return preparationLocks[Math.floorMod(key.id.hashCode(), preparationLocks.size)].withLock {
             get(key) ?: load(note)?.let { semantics ->
@@ -48,7 +48,7 @@ internal fun rememberRecentPreview(
     note: NoteHeader, expanded: Boolean, includeDetails: Boolean, cache: RecentPreviewCache,
 ): RecentPreview? {
     val colors = MaterialTheme.colorScheme
-    val key = RecentPreviewCache.Key(note.id, note.revision, expanded, includeDetails, colors)
+    val key = RecentPreviewCache.Key(note.id, note.revision, expanded, includeDetails, colors, note.title, note.directory)
     var preview by remember(cache, key) { mutableStateOf(cache[key]) }
     LaunchedEffect(cache, key) {
         if (preview == null) preview = cache.prepare(note, expanded, includeDetails, colors)

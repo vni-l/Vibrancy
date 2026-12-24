@@ -116,11 +116,28 @@ class PortableCollectionTest {
         val link = "![foto](attachments/ausente.png)"
         val text = "antes $link depois\n\\$link\n`$link`\n    $link\n~~~\n$link\n~~~\n![url](https://host/i.jpg)"
         val archive = zip("Pasta/n.md" to text)
-        assertEquals(1, inspectZip(archive, emptyMap()) { _, _ -> }.unresolvedImages)
-        assertEquals(0, inspectZip(archive, mapOf("attachments/ausente.png" to false)) { _, _ -> }.unresolvedImages)
-        assertEquals(0, inspectZip(archive, mapOf("Pasta/n.md" to false)) { _, _ -> }.unresolvedImages)
+        assertEquals(2, inspectZip(archive, emptyMap()) { _, _ -> }.unresolvedImages)
+        assertEquals(2, inspectZip(archive, mapOf("attachments/ausente.png" to false)) { _, _ -> }.unresolvedImages)
+        assertEquals(2, inspectZip(archive, mapOf("Pasta/n.md" to false)) { _, _ -> }.unresolvedImages)
         assertEquals(1, editorSections(text).count { it.attachment != null })
         assertEquals(1, noteEmbeds(text).count())
+    }
+
+    @Test fun androidMarkerInManualBackupIsNotAUserFileOrConflict() {
+        val marker = "Vibrancy/attachments/.nomedia"
+        val note = "Vibrancy/Pasta/n.md"
+        val image = "Vibrancy/attachments/a.jpg"
+        val file = zip(marker to "timestamp", note to "![Foto](../attachments/a.jpg)", image to "image")
+        val plan = inspectZip(file, mapOf(marker to false)) { _, _ -> }
+        assertEquals(0, plan.unresolvedImages)
+        assertEquals(1, plan.images)
+        assertTrue(plan.conflicts.isEmpty())
+        val restored = mutableListOf<String>()
+        restoreZip(file, plan, {}, { path, _ -> restored.add(path) }) { _, _ -> }
+        assertEquals(listOf(image, note), restored)
+        for ((path, data) in listOf(".nomedia" to "", "A/.nomedia" to "", marker to "x".repeat(4097))) {
+            assertThrows(IOException::class.java) { inspectZip(zip(path to data), emptyMap()) { _, _ -> } }
+        }
     }
 
     @Test fun importSkipsExistingFilesAndCollidingSubtrees() {
@@ -162,7 +179,21 @@ class PortableCollectionTest {
         }
         val second = inspectZip(zip,existing) { _, _ -> }
         assertEquals(setOf("attachments/$id.jpg"),second.conflicts)
+        assertEquals(first.bytes - 5L, second.remainingBytes)
         restoreZip(zip,second,{}, { path, _ -> assertEquals("$id.md",path); existing[path] = false }) { _, _ -> }
         assertEquals(3, existing.size)
+    }
+
+    @Test fun importedRootFallbackCannotBeShadowed() {
+        val root = "attachments/a.png"
+        val archive = zip("A/n.md" to "![]($root)", root to "original")
+        val existing = mapOf("A/$root" to false)
+        val plan = inspectZip(archive, existing) { _, _ -> }
+        assertEquals(0, plan.unresolvedImages)
+        assertThrows(IOException::class.java) { checkRestore(plan, existing) { "outro" } }
+        val retry = inspectZip(archive, existing + ("A/n.md" to false)) { _, _ -> }
+        assertThrows(IOException::class.java) {
+            checkRestore(retry, existing + ("A/n.md" to false)) { retry.hashes.getValue(it) }
+        }
     }
 }

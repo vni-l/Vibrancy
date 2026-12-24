@@ -10,12 +10,11 @@ import java.nio.file.Path
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 
 internal const val noteLimit = 8 * 1024 * 1024
 internal const val imageLimit = 16 * 1024 * 1024
-private const val collectionLimit = 1024L * 1024 * 1024
-private const val entryLimit = 20000
+internal const val collectionLimit = 1024L * 1024 * 1024
+internal const val entryLimit = 20000
 
 internal fun ByteArray.utf8() = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(this)).toString()
 internal fun InputStream.boundedBytes(limit: Int): ByteArray {
@@ -27,6 +26,14 @@ internal fun InputStream.boundedBytes(limit: Int): ByteArray {
         if (output.size() + count > limit) throw IOException("Arquivo excede o limite de ${limit / 1048576} MiB.")
         output.write(buffer, 0, count)
     }
+}
+
+internal fun InputStream.verifiedBytes(limit: Int, expected: Long): ByteArray {
+    if (expected > limit) throw IOException("Arquivo acima do limite de leitura.")
+    val data = boundedBytes(limit)
+    if (expected >= 0 && data.size.toLong() != expected)
+        throw IOException("Leitura incompleta. Confira o armazenamento e tente novamente.")
+    return data
 }
 
 internal fun cacheZip(input: InputStream, path: Path, check: () -> Unit) {
@@ -48,6 +55,11 @@ internal fun cacheZip(input: InputStream, path: Path, check: () -> Unit) {
 private fun valid(condition: Boolean) {
     if (!condition) throw IOException("ZIP incompatível, corrompido ou fora dos limites de segurança.")
 }
+
+// Um ZIP feito pelo gerenciador de arquivos pode conter este marcador.
+// Ele será validado e ignorado, pois pertence à indexação do aparelho.
+private fun String.isMediaMarker() = substringAfterLast('/') == ".nomedia" &&
+    parentDir().substringAfterLast('/').equals("attachments", true)
 
 // ZipFile não expõe o modo Unix. Inspecionar o diretório central antes de alocar as entradas.
 private fun inspectCentral(path: Path): Int = RandomAccessFile(path.toFile(), "r").use { file ->
@@ -75,16 +87,38 @@ private fun inspectCentral(path: Path): Int = RandomAccessFile(path.toFile(), "r
         valid(mode == 0 || mode == 0x8000 || mode == 0x4000)
         val name = header.u16(28)
         valid(name in 1..4096)
-        file.seek(file.filePointer + name + header.u16(30) + header.u16(32))
+        val centralName = ByteArray(name)
+        file.readFully(centralName)
+        centralName.utf8()
+        val next = file.filePointer + header.u16(30) + header.u16(32)
+        val local = header.getInt(42).toLong()
+        valid(local >= 0 && local + 30 + name <= start)
+        file.seek(local)
+        val prefix = ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN)
+        file.readFully(prefix.array())
+        valid(prefix.getInt(0) == 0x04034b50 && prefix.u16(26) == name &&
+            prefix.u16(6) == header.u16(8) && prefix.u16(8) == header.u16(10))
+        // Com bit 3 ativo, os campos podem ser zero e vir no descritor.
+        val descriptor = prefix.u16(6) and 8 != 0
+        for (field in listOf(14, 18, 22)) {
+            val value = prefix.getInt(field)
+            valid(value == header.getInt(field + 2) || descriptor && value == 0)
+        }
+        val localName = ByteArray(name)
+        file.readFully(localName)
+        valid(centralName.contentEquals(localName) &&
+            file.filePointer + prefix.u16(28) + (header.getInt(20).toLong() and 0xffffffffL) <= start)
+        file.seek(next)
     }
     valid(file.filePointer == start + size)
     count
 }
 
-private fun validatePath(name: String) {
+internal fun validatePath(name: String) {
     valid(name.toByteArray().size <= 4096)
+    checkSpacePaths(name, emptySet())
     for (part in name.split('/')) {
-        valid(part.isNotBlank() && part != "." && part != ".." && part.toByteArray().size <= 255 &&
+        valid(!deviceName(part) && part.isNotBlank() && part != "." && part != ".." && part.toByteArray().size <= 255 &&
             !part.endsWith('.') && !part.endsWith(' ') && part.none { it in "/\\:*?\"<>|" || it.isISOControl() })
     }
 }
@@ -92,6 +126,11 @@ private fun validatePath(name: String) {
 internal data class ZipPlan(
     val folders: List<String>, val hashes: Map<String, String>, val conflicts: Set<String>, val bytes: Long,
     val unresolvedImages: Int,
+    val remainingBytes: Long = bytes,
+    val space: Map<String, Identity>? = null,
+    val originallyPartial: Boolean = false,
+    val existingRevisions: Map<String, String> = emptyMap(),
+    val imageTargets: Set<ImagePaths> = emptySet(),
 ) {
     val notes get() = hashes.keys.count { it.isNotePath() }
     val images get() = hashes.size - notes
@@ -114,13 +153,19 @@ internal fun inspectZip(path: Path, existing: Map<String, Boolean>, progress: (I
     val keys = mutableMapOf<String, Pair<String, Boolean>>()
     val occupied = existing.keys.groupBy { it.pathKey() }
     val conflicts = linkedSetOf<String>()
+    var manifest: ByteArray? = null
+    var marker = false
     var size = 0L
     var unresolved = 0
+    val targets = mutableSetOf<ImagePaths>()
+    val payload = mutableSetOf<String>()
+    var remaining = 0L
     fun register(name: String, directory: Boolean) {
         val key = name.pathKey()
         val before = keys.putIfAbsent(key, name to directory)
         valid(before == null || before == (name to directory))
         valid(keys.size <= entryLimit)
+        if (!directory && name.isMediaMarker()) return
         if (occupied[key]?.any { it != name || !directory || existing[it] != true } == true ||
             name.parentDir() in conflicts) conflicts += name
         if (directory) folders += name
@@ -137,35 +182,68 @@ internal fun inspectZip(path: Path, existing: Map<String, Boolean>, progress: (I
                 parent = parent.child(part)
                 register(parent, true)
             }
+            if (name == manifestName) {
+                valid(!entry.isDirectory && entry.size in 1..noteLimit.toLong())
+                size += entry.size
+                valid(size <= collectionLimit)
+                continue
+            }
+            valid(!name.pathKey().under(manifestName))
             register(name, entry.isDirectory)
             if (entry.isDirectory) valid(entry.size == 0L)
             else {
-                valid(name.isNotePath() || name.isImagePath())
+                valid(name.isNotePath() || name.isImagePath() || (name.isMediaMarker() && entry.size in 0..4096L))
+                payload += name
                 size += entry.size
                 valid(size in 0..collectionLimit)
             }
-        }
-        fun available(path: String): String? = path.takeIf {
-            existing[it] == false || (it !in conflicts && it !in folders && keys[it.pathKey()]?.first == it)
         }
         zip.entries().asSequence().forEachIndexed { index, entry ->
             progress(index, count)
             if (entry.isDirectory) return@forEachIndexed
             val name = entry.name
             val raw = zip.payload(entry)
+            if (name == manifestName) {
+                manifest = raw
+                return@forEachIndexed
+            }
+            if (name.isMediaMarker()) {
+                marker = true
+                return@forEachIndexed
+            }
             if (name.isNotePath()) {
                 val text = raw.utf8()
-                if (name !in conflicts && "![" in text) {
-                    for (embed in noteEmbeds(text)) {
-                        if (embed.kind != EmbedKind.Image) continue
-                        if (imagePaths(name, embed.reference)?.find(::available) == null) unresolved++
-                    }
+                for (use in imageUses(text, name)) {
+                    use.paths?.let(targets::add)
+                    if (targets.size > 100000) throw IOException("Limite de destinos de imagem excedido.")
+                    if (use.target(payload) == null) unresolved++
                 }
             }
+            if (name !in conflicts) remaining += raw.size
             hashes[name] = revision(raw)
+            verifyAddress(name, raw, hashes.getValue(name))
         }
     }
-    return ZipPlan(folders.toList(), hashes, conflicts, size, unresolved)
+    val space = manifest?.let {
+        valid(!marker)
+        verifySpace(it, folders, hashes)
+    }
+    return ZipPlan(folders.toList(), hashes, conflicts, size, unresolved, remaining, space,
+        manifest?.let { partialManifest(it) } == true, imageTargets = targets)
+}
+
+// Reabrir um ZIP interrompido só reutiliza destinos exatos, com os mesmos bytes.
+internal fun checkRestore(plan: ZipPlan, existing: Map<String, Boolean>, hash: (String) -> String) {
+    for (paths in plan.imageTargets) checkImageUnion(paths, plan.hashes.keys, existing.keys)
+    val occupied = existing.keys.groupBy { it.pathKey() }
+    for (name in plan.folders + plan.hashes.keys) {
+        val matches = occupied[name.pathKey()].orEmpty()
+        val folder = name !in plan.hashes
+        if (matches.isEmpty() && name !in plan.conflicts) continue
+        if (matches.singleOrNull() != name || existing[name] != folder ||
+            (!folder && (name !in plan.conflicts || hash(name) != plan.hashes[name])))
+            throw IOException("Conflito em $name. Confira o destino ou escolha uma pasta vazia.")
+    }
 }
 
 internal fun restoreZip(path: Path, plan: ZipPlan, create: (String) -> Unit,
@@ -188,35 +266,20 @@ internal fun restoreZip(path: Path, plan: ZipPlan, create: (String) -> Unit,
     }
 }
 
-internal fun exportTree(output: Path, tree: TreeStorage): ArchiveResult {
-    tree.refresh()
-    val files = tree.entries()
-    val selected = files.filter { (name, file) -> file.directory || name.isNotePath() || name.isImagePath() }
-    val missing = mutableSetOf<String>()
-    var failed = 0
-    replaceAtomically(output) { temp ->
-        ZipOutputStream(Files.newOutputStream(temp).buffered()).use { zip ->
-            for ((name, file) in selected) {
-                val raw = if (file.directory) null else try {
-                    tree.bytes(file).also { data ->
-                        if (name.isNotePath()) for ((group, target) in localLinks(data.utf8(), name)) {
-                            if (target.isImagePath() && imagePaths(name, group.value)?.find(files::get)?.directory != false)
-                                missing += target
-                        }
-                    }
-                } catch (_: IOException) {
-                    if (name.isNotePath()) failed++ else missing += name
-                    continue
-                }
-                zip.putNextEntry(ZipEntry(if (file.directory) "$name/" else name))
-                if (raw != null) zip.write(raw)
-                zip.closeEntry()
-            }
-        }
-        tree.refresh()
-        if (tree.entries() != files) throw IOException("A coleção mudou durante a exportação.")
-        // O próprio leitor deve aceitar a cópia antes de oferecê-la ao usuário.
-        inspectZip(temp, emptyMap()) { _, _ -> }
+internal fun TreeStorage.importSpace(file: Path, plan: ZipPlan, check: () -> Unit) {
+    refresh()
+    if (entries().values.any { it.path != "attachments" || !it.directory } || nestedCount != 0)
+        throw IOException("Escolha uma pasta nova para importar.")
+    validateRestore(plan)
+    restoreZip(file, plan, { path ->
+        if (lookup(path)?.directory != true) newFolder(path)
+    }, { path, raw -> addFile(path, raw, plan.space?.get(path)) }) { _, _ -> check() }
+    refresh()
+    checkRestoredSpace(plan)
+    verifyUnion(plan, emptyMap())
+    for ((path, hash) in plan.hashes) {
+        check()
+        val entry = lookup(path) ?: throw NoteConflict()
+        if (revision(bytes(entry)) != hash) throw NoteConflict()
     }
-    return ArchiveResult(failed, missing.size)
 }

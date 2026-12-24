@@ -371,7 +371,7 @@ private fun AttachmentCard(
             onLongClick = { menu = true },
         )
         if (isImage) {
-            EmbeddedPhoto(embed, model, actions)
+            EmbeddedPhoto(embed, model, actions, enabled)
         } else {
             val excerpt = rememberIndexedExcerpt(linked, model)
             Surface(actions.fillMaxWidth(), shape = shape, color = colors.surfaceContainer) {
@@ -407,32 +407,43 @@ private fun AttachmentCard(
     }
 }
 
-private data class PhotoLoad(val bitmap: Bitmap?, val loading: Boolean)
+internal data class PhotoLoad(val bitmap: Bitmap?, val loading: Boolean, val message: String = "")
 
 @Composable
-private fun rememberPhoto(embed: NoteEmbed, model: NotesViewModel, thumbnail: Boolean, generation: Int): PhotoLoad =
+internal fun rememberPhoto(embed: NoteEmbed, model: NotesViewModel, thumbnail: Boolean, generation: Int): PhotoLoad =
     key(embed, model, thumbnail, generation) {
         val cached = remember { model.cachedPhoto(embed, thumbnail) }
         if (cached != null) PhotoLoad(cached, false)
         else produceState(PhotoLoad(null, true)) {
-            value = PhotoLoad(model.attachmentPreview(embed, if (thumbnail) 8 else 2), false)
+            var reason = "Não foi possível abrir a imagem."
+            val loaded = model.attachmentPreview(embed, if (thumbnail) 8 else 2) { reason = it }
+            value = PhotoLoad(loaded, false, reason)
         }.value
     }
 
 @Composable
-private fun EmbeddedPhoto(embed: NoteEmbed, model: NotesViewModel, modifier: Modifier = Modifier) {
+private fun EmbeddedPhoto(embed: NoteEmbed, model: NotesViewModel, modifier: Modifier = Modifier, editable: Boolean = false) {
     val ui by model.ui.collectAsState()
-    val photo = rememberPhoto(embed, model, false, ui.imageGeneration)
+    var attempt by remember(embed) { mutableIntStateOf(0) }
+    val photo = key(attempt) { rememberPhoto(embed, model, false, ui.imageGeneration) }
     val bitmap = photo.bitmap
     var knownRatio by androidx.compose.runtime.saveable.rememberSaveable(embed.id.toString()) { mutableFloatStateOf(0f) }
     val ratio = bitmap?.let { it.width.toFloat() / it.height } ?: knownRatio
     SideEffect { if (ratio > 0f && knownRatio != ratio) knownRatio = ratio }
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         if (bitmap == null) {
-            if (!photo.loading) Text("Imagem indisponível", modifier.padding(6.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!photo.loading) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(photo.message, modifier.padding(6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (imagePaths(ui.draft?.directory.orEmpty().child("note.md"), embed.reference) != null)
+                    TextButton(onClick = { attempt++ }) { Text("Tentar novamente") }
+                val draft = ui.draft
+                if (editable && model.supportsRepair && draft != null && draft.id == embed.owner && !ui.dirty &&
+                    photo.message == "Imagem não encontrada." && ui.spaceNotice != rootWarning) {
+                    RecoverPhoto(model, draft, embed.reference)
+                }
+            }
             else if (ratio > 0f) Spacer(Modifier.width(minOf(maxWidth, 320.dp * ratio)).aspectRatio(ratio))
-            else Text("Foto anexada", modifier.padding(6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else Text("Carregando imagem…", modifier.padding(6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@BoxWithConstraints
         }
         val width = minOf(maxWidth, 320.dp * ratio)
@@ -447,11 +458,16 @@ private fun EmbeddedPhoto(embed: NoteEmbed, model: NotesViewModel, modifier: Mod
 }
 
 @Composable
-private fun ImagePreview(embed: NoteEmbed, model: NotesViewModel, close: () -> Unit) {
-    var bitmap by remember(embed) { mutableStateOf(model.cachedPhoto(embed)) }
-    var loading by remember(embed.id) { mutableStateOf(true) }
-    LaunchedEffect(embed) {
-        bitmap = model.attachmentPreview(embed, 1) ?: bitmap
+internal fun ImagePreview(embed: NoteEmbed, model: NotesViewModel, close: () -> Unit) {
+    val ui by model.ui.collectAsState()
+    val generation = ui.imageGeneration
+    var bitmap by remember(embed, generation) { mutableStateOf(model.cachedPhoto(embed)) }
+    var loading by remember(embed, generation) { mutableStateOf(true) }
+    var reason by remember(embed, generation) { mutableStateOf("Não foi possível abrir a imagem.") }
+    LaunchedEffect(embed, generation) {
+        var failure = "Não foi possível abrir a imagem."
+        bitmap = model.attachmentPreview(embed, 1) { failure = it }
+        reason = failure
         loading = false
     }
     Dialog(onDismissRequest = close) {
@@ -473,7 +489,7 @@ private fun ImagePreview(embed: NoteEmbed, model: NotesViewModel, close: () -> U
                     Box(Modifier.sizeIn(minWidth = 110.dp, minHeight = 96.dp).padding(20.dp),
                         contentAlignment = Alignment.Center) {
                         if (loading) CircularProgressIndicator(Modifier.size(28.dp))
-                        else Text("Imagem indisponível", style = MaterialTheme.typography.bodyMedium)
+                        else Text(reason, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -570,5 +586,25 @@ internal fun FeaturedPhotos(photos: PhotoSummary, model: NotesViewModel, owner: 
                 maxLines = 1,
             )
         }
+    }
+}
+
+@Composable
+private fun RecoverPhoto(model: NotesViewModel, draft: Note, ref: String) {
+    var repair by remember(draft, ref) { mutableStateOf<NotesViewModel.Repair?>(null) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) model.recoverImage(draft, ref, uri, null) { repair = it }
+    }
+    TextButton(onClick = { picker.launch("image/*") }) { Text("Localizar imagem original") }
+    repair?.let { plan ->
+        AlertDialog(onDismissRequest = { repair = null }, title = { Text("Recuperar imagem?") },
+            text = { Text("Confirme que escolheu o original de $ref. A cópia idêntica em ${plan.target} será usada nesta nota. Ocorrências: ${plan.count}.") },
+            confirmButton = { TextButton(onClick = {
+                repair = null
+                model.recoverImage(plan.note, plan.ref, plan.original, plan) {}
+            }) { Text("Recuperar") } },
+            dismissButton = { TextButton(onClick = { repair = null }) { Text("Cancelar") } })
     }
 }

@@ -27,7 +27,8 @@ internal fun NoteStore.scan(cached: Map<UUID, IndexRow>, pin: UUID?): CatalogSca
         val changed = mutableListOf<Pair<UUID, FileStamp>>()
         for ((id, stamp) in inventory) {
             val row = cached[id]
-            if (stamp.modified > 0 && row?.stamp == stamp) known += row.header else changed += id to stamp
+            if (stamp.modified > 0 && row?.stamp == stamp &&
+                row == storage.indexRow(row.header, stamp)) known += row.header else changed += id to stamp
         }
         changed.sortWith(compareByDescending<Pair<UUID, FileStamp>> { it.first == pin }
             .thenByDescending { it.second.updatedAt }.thenBy { it.first })
@@ -84,8 +85,15 @@ internal suspend fun NoteStore.prepare(id: UUID, expected: FileStamp): PreparedR
         val source = read(id)
         if (stamp(id) == expected) source else null
     } ?: return@withPermit null
-    PreparedRow(IndexRow(note.header(), expected), preparePreview(note.body))
+    val preview = preparePreview(note.cardBody())
+    withContext(previewDispatcher) {
+        val row = tree?.indexRow(note.header(), expected) ?: IndexRow(note.header(), expected)
+        PreparedRow(row, preview, note.indexText(tree != null))
+    }
 }
+
+internal fun Note.indexText(shared: Boolean) =
+    if (shared) Markdown.sharedBytes(this).toString(Charsets.UTF_8) else Markdown.encode(this)
 
 internal suspend fun NoteStore.search(notes: List<NoteHeader>, scope: NoteSearch, term: String): List<NoteHeader> =
     withContext(Dispatchers.IO) {
@@ -119,6 +127,7 @@ internal suspend fun NoteStore.reconcile(
     pin: UUID?,
     writes: Mutex,
     edits: Map<UUID, NoteHeader?>,
+    audit: Boolean = false,
     publish: (List<NoteHeader>, Int) -> Unit,
 ): Int {
     suspend fun publishSnapshot(headers: Collection<NoteHeader>, unreadable: Int) {
@@ -132,14 +141,24 @@ internal suspend fun NoteStore.reconcile(
     }
 
     val cached = withContext(Dispatchers.IO) { index.catalog() }
-    val scan = withContext(Dispatchers.IO) { scan(cached, pin) }
+    val scan = withContext(Dispatchers.IO) {
+        if (!audit) scan(cached, pin) else {
+            val all = scan(emptyMap(), pin)
+            val seen = all.changed.mapTo(hashSetOf()) { it.first }
+            all.copy(absent = cached.keys.filterNot(seen::contains))
+        }
+    }
     val headers = scan.known.associateByTo(mutableMapOf()) { it.id }
     var unreadable = scan.unreadable
     if (headers.isNotEmpty() || scan.changed.isEmpty()) publishSnapshot(headers.values, unreadable)
     var offset = 0
     while (offset < scan.changed.size) {
         val batchSize = if (offset == 0) homePageSize else 96
-        val end = minOf(scan.changed.size, offset + batchSize)
+        var end = offset
+        var bytes = 0L
+        while (end < scan.changed.size && end - offset < batchSize && bytes < noteLimit) {
+            bytes += scan.changed[end++].second.size.coerceAtLeast(0)
+        }
         val batch = scan.changed.subList(offset, end).filterNot { it.first in edits }
         val entries = withContext(Dispatchers.IO) {
             batch.mapNotNull { (id, stamp) ->
@@ -167,6 +186,20 @@ internal suspend fun NoteStore.reconcile(
         val absent = scan.absent.filterNot { it in edits }
         withContext(Dispatchers.IO) {
             for (id in absent) if (tree != null || Files.notExists(directory.resolve("$id.md"))) index.remove(id)
+        }
+    }
+    if (audit && tree != null) {
+        val storage = requireNotNull(tree)
+        storage.catalog?.invalidateObservations()
+        unreadable += withContext(Dispatchers.IO) {
+            var failed = 0
+            for (file in storage.entries().values) {
+                currentCoroutineContext().ensureActive()
+                if (!file.directory && file.path.isImagePath()) {
+                    try { storage.auditImage(file) } catch (_: IOException) { failed++ }
+                }
+            }
+            failed
         }
     }
     return unreadable

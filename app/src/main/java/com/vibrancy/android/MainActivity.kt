@@ -25,10 +25,9 @@ class MainActivity : ComponentActivity() {
     private val exportArchive = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) {
         model.finishExport(it, ::exportResult)
     }
-    private val importPage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) model.importPage(uri, ::message)
+    private val exportSpace = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+        model.finishExport(it, ::exportResult)
     }
-
     private val choosePhoto = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) model.chooseWorkspacePhoto(uri) { message("Não foi possível usar essa foto.") }
     }
@@ -37,8 +36,8 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
-    private fun exportResult(success: Boolean) {
-        message(if (success) "Exportação concluída" else "Não foi possível exportar")
+    private fun exportResult(name: String?) {
+        message(if (name != null) "Cópia salva em $name" else "Falha ao exportar. Escolha um arquivo novo e confira o espaço disponível.")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,17 +57,21 @@ class MainActivity : ComponentActivity() {
             VibrancyScreen(
                 model = model,
                 choosePhoto = { choosePhoto.launch("image/*") },
-                importPage = { importPage.launch(arrayOf("*/*")) },
-                export = { note ->
+                export = { note, format ->
                     model.prepareExport(
-                        note,
+                        note, format,
                         ready = { name, archive, result ->
                             if (result?.partial == true) {
-                                warning = "Notas ilegíveis: ${result.unreadableNotes}. Imagens ausentes: ${result.missingImages}. Deseja exportar os arquivos disponíveis?"
+                                warning = (if (result.unresolved > 0) "Referências de imagem indisponíveis: ${result.unresolved}.\n" else "") +
+                                    (result.warning ?: "Cópia parcial. Destinos indisponíveis: ${result.missingImages}. Exportar os arquivos disponíveis?")
                                 partialName = name
-                            } else if (archive) exportArchive.launch(name) else export.launch(name)
+                            } else when {
+                                !archive -> export.launch(name)
+                                format != CollectionFormat.Space -> exportArchive.launch(name)
+                                else -> exportSpace.launch(name)
+                            }
                         },
-                        failed = { exportResult(false) },
+                        failed = { Toast.makeText(this, it, Toast.LENGTH_LONG).show() },
                     )
                 },
             )
@@ -79,10 +82,11 @@ class MainActivity : ComponentActivity() {
                 }
                 AlertDialog(
                     onDismissRequest = cancel,
-                    title = { Text("Exportação parcial") },
+                    title = { Text("Exportação com ressalvas") },
                     text = { Text(warning) },
                     confirmButton = {
-                        TextButton(onClick = { partialName = null; exportArchive.launch(name) }) { Text("Exportar disponíveis") }
+                        TextButton(onClick = { partialName = null
+                            if (name == CollectionFormat.Space.filename) exportSpace.launch(name) else exportArchive.launch(name) }) { Text("Exportar disponíveis") }
                     },
                     dismissButton = { TextButton(onClick = cancel) { Text("Cancelar") } },
                 )

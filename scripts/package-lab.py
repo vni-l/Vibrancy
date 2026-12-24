@@ -9,6 +9,17 @@ import sys
 import zipfile
 
 
+def archive_path(root, version, digest):
+    lab = root / "Lab"
+    folder = lab / "Lab-b.6" if version.startswith("0.13.9-b.6-lab.") else lab
+    name = f"Vibrancy-{version}-{digest}.apk"
+    # A série começou na raiz. Verificar ambos os locais antes de criar um novo arquivo.
+    existing = list(lab.rglob(f"Vibrancy-{version}-*.apk"))
+    if any(previous.name != name for previous in existing):
+        raise SystemExit("Número Lab já arquivado com outro APK. Avance -PvibrancyLab=N.")
+    return existing[0] if existing else folder / name
+
+
 def main():
     version, code, build, root, tools = sys.argv[1:]
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:-b\.|-rc\.|\.b\.)[1-9][0-9]*)?-lab\.[1-9][0-9]*", version):
@@ -34,10 +45,8 @@ def main():
             raise SystemExit("APK Lab corrompido.")
     data = source.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
-    destination = root / "Lab" / f"Vibrancy-{version}-{digest}.apk"
+    destination = archive_path(root, version, digest)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if any(previous != destination for previous in destination.parent.glob(f"Vibrancy-{version}-*.apk")):
-        raise SystemExit("Número Lab já arquivado com outro APK. Avance -PvibrancyLab=N.")
     try:
         with destination.open("xb") as output:
             output.write(data)

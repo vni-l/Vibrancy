@@ -6,28 +6,23 @@ internal enum class EmbedKind { Image, Note }
 internal data class NoteEmbed(val kind: EmbedKind, val id: UUID, val path: String? = null, val owner: UUID? = null)
 
 private const val UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-private const val imagePattern = """(?<!\\)!\[[^\r\n\[\]]*]\(((?!/)[^()\r\n:?#\\]{1,4096}\.(?i:jpg|jpeg|png|webp|gif|bmp|heic|heif|avif))\)"""
-private const val notePattern = """\[Nota vinculada]\(((?!/)[^()\r\n:?#\\]{1,4096}\.(?i:md))\)"""
-private val embedPattern = Regex("$imagePattern|$notePattern")
-
 internal val NoteEmbed.reference: String
     get() = path ?: if (kind == EmbedKind.Image) "attachments/$id.jpg" else "$id.md"
 
-private fun MatchResult.asEmbed(): NoteEmbed {
-    val image = groups[1]?.value
-    val path = image ?: groupValues[2]
-    val kind = if (image == null) EmbedKind.Note else EmbedKind.Image
+internal fun Reference.asEmbed(): NoteEmbed? {
+    if (unresolved || !image && !match.value.startsWith("[Nota vinculada](")) return null
+    val path = group.value
+    if (path.length > 4102 || path.startsWith('/') || path.any { it in ":?#\\<>" } ||
+        (if (image) !path.isImagePath() else !path.isNotePath())) return null
+    val kind = if (image) EmbedKind.Image else EmbedKind.Note
     val stem = path.substringAfterLast('/').substringBeforeLast('.')
     val id = if (stem.matches(uuidPattern)) UUID.fromString(stem) else UUID.nameUUIDFromBytes(path.toByteArray())
-    val legacy = if (image == null) "$id.md" else "attachments/$id.jpg"
+    val legacy = if (!image) "$id.md" else "attachments/$id.jpg"
     return NoteEmbed(kind, id, path.takeUnless { it == legacy })
 }
 
-private val uuidPattern = Regex(UUID_PATTERN)
-internal fun noteEmbeds(text: String): Sequence<NoteEmbed> {
-    val literals = literalRanges(text)
-    return embedPattern.findAll(text).filterNot { literals.literalAt(it.range.first) }.map { it.asEmbed() }
-}
+internal val uuidPattern = Regex(UUID_PATTERN)
+internal fun noteEmbeds(text: String) = references(text).mapNotNull { it.asEmbed() }
 
 internal fun insertEmbed(text: String, slash: Int, embed: NoteEmbed): MarkdownInsertion? {
     if (text.getOrNull(slash) != '/') return null
@@ -41,7 +36,7 @@ internal fun insertEmbed(text: String, slash: Int, embed: NoteEmbed): MarkdownIn
 }
 
 private val taskPattern = """- \[([ xX])\] ([^\r\n]*)"""
-private val editorBlock = Regex("$imagePattern|^(?:$notePattern|$taskPattern)(?=\n|$)", RegexOption.MULTILINE)
+private val taskBlock = Regex("^(?:$taskPattern)$", RegexOption.MULTILINE)
 
 internal fun insertTask(text: String, slash: Int): MarkdownInsertion? {
     if (text.getOrNull(slash) != '/') return null
@@ -77,7 +72,7 @@ internal class EditorSectionIndex {
 
     fun parse(body: String): List<EditorSection> {
         val tail = sections.lastOrNull()?.text
-        sections = if (tail != null && tail.start > 0 && body.length >= tail.start &&
+        sections = if ("][" !in body && tail != null && tail.start > 0 && body.length >= tail.start &&
             body[tail.start - 1] == '\n' && previous.regionMatches(0, body, 0, tail.start) &&
             body.indexOf("![", tail.start) < 0 && body.indexOf("[Nota vinculada](", tail.start) < 0 &&
             body.indexOf("- [", tail.start) < 0
@@ -124,20 +119,28 @@ internal fun editorSections(body: String): List<EditorSection> {
     var start = 0
     var textKey = "start"
     val literals = literalRanges(body)
-    for (match in editorBlock.findAll(body)) {
-        if (literals.literalAt(match.range.first)) continue
+    val tasks = taskBlock.findAll(body).filterNot { literals.literalAt(it.range.first) }
+        .map { it to null }
+    val embeds = references(body, literals).mapNotNull { ref ->
+        val embed = ref.asEmbed() ?: return@mapNotNull null
+        val range = ref.match.range
+        if (!ref.image && ((range.first > 0 && body[range.first - 1] != '\n') ||
+                body.getOrNull(range.last + 1)?.let { it !in "\r\n" } == true)) return@mapNotNull null
+        ref.match to embed
+    }
+    for ((match, block) in (tasks + embeds).sortedBy { it.first.range.first }) {
+        if (match.range.first < start) continue
         val to = match.range.last + 1
         val range = blockRange(body, match.range.first, to)
         val from = range.first
         val end = range.last + 1
         val textEnd = textBefore(body, start, from)
         val precedingText = EditorText(textKey, start, textEnd)
-        val marker = match.groups[3]
-        if (marker != null) {
-            sections += EditorSection(precedingText, task = EditorTask(from, end, from + 6, to, marker.value != " "))
+        if (block == null) {
+            sections += EditorSection(precedingText, task = EditorTask(from, end, from + 6, to, match.groupValues[1] != " "))
             textKey = "after-task-${taskIndex++}"
         } else {
-            val embed = match.asEmbed()
+            val embed = block
             val occurrence = (occurrences[embed.id] ?: 0) + 1
             occurrences[embed.id] = occurrence
             val key = "${embed.kind}-${embed.id}-$occurrence"
@@ -154,9 +157,9 @@ internal fun latestPendingTasks(body: String): List<String> {
     if (!body.contains("- [ ] ")) return emptyList()
     val latest = ArrayDeque<String>(3)
     val literals = literalRanges(body)
-    for (match in editorBlock.findAll(body)) {
+    for (match in taskBlock.findAll(body)) {
         if (literals.literalAt(match.range.first)) continue
-        if (match.groups[3]?.value != " ") continue
+        if (match.groups[1]?.value != " ") continue
         val text = body.substring(match.range.first + 6, match.range.last + 1).trim()
         if (text.isEmpty()) continue
         if (latest.size == 3) latest.removeFirst()
@@ -176,50 +179,8 @@ internal fun noteExcerpt(body: String, limit: Int, completeLastLine: Boolean = f
             }
         }
     }
-    return if (completeLastLine && limit > 0) {
-        previewExcerptAcrossBlocks(body, limit)
-    } else {
-        excerptAcrossSections(body, limit, completeLastLine)
-    }
+    return excerptAcrossSections(body, limit, completeLastLine)
 }
-
-private fun previewExcerptAcrossBlocks(body: String, limit: Int): String = buildString {
-    // Preserve as âncoras da linha e permita que a expressão veja a quebra fora da região.
-    val blocks = editorBlock.toPattern().matcher(body)
-        .useAnchoringBounds(false)
-        .useTransparentBounds(true)
-    var start = 0
-    val literals by lazy(LazyThreadSafetyMode.NONE) { literalRanges(body) }
-    var lineEnd = -1
-    while (start < body.length) {
-        val cutoff = start + minOf(limit - length, body.length - start)
-        // Se o corte divide CRLF, confira se a próxima linha é um cartão.
-        val splitBreak = cutoff > 0 && body.startsWith("\r\n", cutoff - 1)
-        if (cutoff > lineEnd || splitBreak) {
-            val searchFrom = if (splitBreak) cutoff + 1 else cutoff
-            lineEnd = body.indexOf('\n', searchFrom).takeIf { it >= 0 } ?: body.length
-        }
-        blocks.region(start, lineEnd)
-        var found = blocks.find()
-        while (found && literals.literalAt(blocks.start())) found = blocks.find()
-        if (!found) {
-            append(body, start, if (splitBreak) cutoff else lineEnd)
-            break
-        }
-
-        val range = blockRange(body, blocks.start(), blocks.end())
-        val textEnd = textBefore(body, start, range.first)
-        if (cutoff < textEnd) {
-            val newline = body.indexOf('\n', cutoff)
-            append(body, start, if (newline in cutoff until textEnd) newline else textEnd)
-            break
-        }
-        append(body, start, textEnd)
-        if (length >= limit) break
-        if (isNotEmpty() && last() != '\n') append('\n')
-        start = range.last + 1
-    }
-}.trim()
 
 private fun excerptAcrossSections(body: String, limit: Int, completeLastLine: Boolean): String = buildString {
     for (section in editorSections(body)) {
