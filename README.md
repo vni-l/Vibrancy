@@ -14,52 +14,81 @@ Seu espaço pessoal para escrever, organizar ideias e conectar notas no Android.
 
 As imagens mostram dados de exemplo.
 
+## Preview 0.13.9-b.6
+
+[Baixar a preview para Android](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9-b.6) · [Consultar o código desta versão](https://github.com/vni-l/Vibrancy/tree/v0.13.9-b.6)
+
+Este guia descreve a **b.6**. A [release principal 0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) continua disponível separadamente. A mudança central da preview é que a Biblioteca acompanha os arquivos e as pastas que você vê no Android.
+
 ## O que você pode fazer
 
 - **Escrever em Markdown** com formatação ao digitar, menu `/`, desfazer e refazer por palavra e um modo de leitura que oculta os marcadores.
 - **Reunir texto, fotos, tarefas e notas vinculadas** na mesma página. Amplie imagens, abra prévias de outras notas e volte à página de origem.
 - **Organizar e encontrar ideias** com pastas, busca por título ou conteúdo e uma nota fixada em destaque com miniaturas e tarefas pendentes.
 - **Personalizar seu espaço** com nome, foto, cinco fundos e temas claro e escuro.
-- **Trabalhar offline e levar seus arquivos com você** usando importação e exportação Markdown ou um ZIP com as notas e suas fotos.
+- **Levar sua coleção para outro aparelho** em um ZIP com as pastas, os arquivos Markdown e as imagens.
 
-## O que acontece em segundo plano
+## Comece pela pasta raiz
 
-| Quando você… | O Vibrancy… |
+Depois de configurar seu perfil, escolha uma pasta dedicada às notas no armazenamento local ou no cartão SD. Confirme a permissão de leitura e gravação no seletor do Android. Se já usa uma coleção, abra a pasta que contém as notas e as subpastas. O Vibrancy aceita uma pasta existente mesmo sem marcador criado pelo app.
+
+Em **Ajustes → Armazenamento**, confira o caminho atual antes de trocar de coleção.
+
+| Ação | Resultado |
 | --- | --- |
-| Escreve ou sai do editor | Salva automaticamente e mantém um rascunho local para retomar a edição. Na pasta compartilhada, a gravação confere a revisão por SHA-256 e usa um temporário com recuperação. Se houver conflito, você pode preservar a edição como outra nota. |
-| Renomeia ou move uma nota | Mantém o mesmo identificador, preservando vínculos e permitindo que notas diferentes tenham títulos iguais. |
-| Abre uma nota longa ou volta aos Recentes | Reaproveita análises de Markdown e contagens de trechos intactos quando possível. Prepara as prévias em segundo plano e as mantém em memória por nota, revisão, tipo de cartão e tema. |
-| Remove uma foto do texto | Aguarda pelo menos sete dias e confere novamente as referências nas notas e no rascunho antes de limpar a imagem privada. |
-| Exporta a coleção | A coleção compartilhada inclui a hierarquia, os Markdown e as imagens reconhecidas, inclusive as sem referência. Se houver páginas ilegíveis ou imagens ausentes, pede confirmação para gerar uma cópia parcial. |
+| Selecionar uma pasta existente | O app abre essa pasta como raiz e lê a árvore disponível. |
+| Criar uma raiz | O app prepara uma nova coleção vazia. As notas anteriores continuam na pasta original. |
+| Voltar à coleção anterior | Selecione novamente a raiz anterior. Se a permissão expirou, conceda acesso no Android. |
 
-Na preview **0.13.9-b.4**, escolha uma pasta no aparelho depois de criar seu perfil. Em **Ajustes → Armazenamento**, você pode trocar de pasta sem mover os arquivos. O Vibrancy lê Markdown UTF-8 nas subpastas e guarda novas imagens em `attachments/`. Perfil, rascunho e preferências continuam privados. O app funciona sem conta, com backup automático do Android desativado.
+Se a raiz ficar indisponível, o Vibrancy pede uma seleção. Confira se o cartão está montado e se escolheu a pasta certa antes de criar outra coleção.
 
-Ao atualizar, mantenha a opção de copiar marcada para migrar e conferir os arquivos privados. Em caso de colisão, use outra pasta ou resolva o nome no destino e repita. Os originais privados permanecem na instalação antiga. Confira as notas antes de desinstalar. Se quiser adiar, escolha **Continuar no espaço privado**. Ativar uma pasta sem copiar encerra a oferta de migração nessa instalação.
+## Como as páginas aparecem no Android
 
-Na beta de código 48, a Biblioteca reflete as pastas físicas da coleção compartilhada. Mover uma nota altera a localização do arquivo. Confira os links relativos após mover. O ZIP preserva a hierarquia.
+Suponha que você escolha a pasta `Vibrancy`, crie duas pastas na Biblioteca e escreva uma página chamada **Viagem** em cada uma. Uma coleção pode ficar assim, com o nome da imagem abreviado para facilitar a leitura.
 
-A [preview 0.13.9-b.4](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9-b.4) reúne as melhorias de arquivos e pastas. A [release principal 0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) permanece disponível para download. As funcionalidades descritas abaixo acompanham o código atual; algumas estão nas previews posteriores e podem não estar na 0.13.8.
+```text
+Vibrancy/
+├── Ideias.md
+├── Planos/
+│   └── Viagem.md
+├── Diário/
+│   └── Viagem.md
+└── attachments/
+    └── foto.png
+```
 
-## Biblioteca da beta 0.13.9-b.4 (código 48)
+- **Título.** Nas páginas novas, o título confirmado determina o nome do arquivo. Digite `Viagem` sem a extensão. O app acrescenta `.md`. O corpo é Markdown UTF-8 e pode começar com um cabeçalho próprio.
+- **Nomes repetidos.** As duas páginas do exemplo podem coexistir. Ao criar outra **Viagem** em **Planos**, o aviso “nome já utilizado nesta pasta” pede que você escolha outro título. Use um nome válido no Android, com até 240 bytes em UTF-8.
+- **Imagens.** O editor grava anexos em `attachments/`. Para os novos anexos, o nome deriva do conteúdo e o app verifica os bytes antes de reutilizar uma cópia. Na nota dentro de Planos, a referência do exemplo seria `![Imagem](../attachments/foto.png)`. Remover a referência do texto pode deixar a imagem na coleção.
+- **Vínculos.** Para mover ou renomear páginas, prefira a Biblioteca e o editor. O app confere os destinos e ajusta os caminhos relativos reconhecidos. Uma referência ambígua ou uma imagem indisponível pode impedir a operação. Ao mover arquivos por outro app, confira também os links nas páginas que apontam para eles.
 
-Use uma cópia da coleção para experimentar. O pacote Lab tem dados privados separados, mas pode modificar qualquer pasta que você autorizar. Na Biblioteca compartilhada, toque para selecionar uma pasta e abrir seu conteúdo. O mesmo botão muda de **Nova pasta** para **Nova subpasta**. As pastas principais e as notas soltas continuam na lista. Toque na pasta destacada para recolher o conteúdo. A Biblioteca oculta o prefixo Vibrancy e pastas chamadas attachments em qualquer nível. A seleção de pasta e de tema usa verde oliva no modo claro e areia no escuro. É possível abrir várias subpastas juntas. Fechar ou trocar a pasta principal recolhe suas subpastas. Segure uma nota ou pasta e arraste até a pasta de destino. Pause sobre uma pasta para revelar as subpastas. Para retirar uma nota da pasta, solte abaixo de **Sem pasta** quando a área estiver destacada. Soltar fora dos destinos cancela o movimento. Use **⋯** para ver uma prévia da nota ou a contagem de notas e subpastas. Toque em uma das cores para mudar o ícone da pasta. A cor aplicada aparece contornada e a escolha fecha o menu. A escolha é local por coleção e não integra o ZIP.
+### Atualização da b.5
 
-Após escolher o armazenamento no primeiro acesso, ou em **Ajustes → Restaurar coleção ZIP**, confira o resumo. A importação ignora conflitos e permite cancelar. Se um nome coincidir com outro arquivo, os links podem apontar para a versão local. Prefira uma pasta vazia para reproduzir o backup. Após uma interrupção, selecione o mesmo ZIP novamente. Confira os arquivos antes de remover a origem. Use apenas pastas dedicadas ao Vibrancy, pois o ZIP inclui todas as imagens reconhecidas da árvore.
+Instale a preview sobre a Beta anterior. Mantenha a pasta que já usa. Não há uma etapa de migração.
 
-## Histórico da 0.13.9.b.3
+O Vibrancy reconhece uma nota antiga quando o nome é um UUID seguido de `.md` e o arquivo começa com `# `. Por exemplo, a primeira linha `# Viagem antiga` fornece o título **Viagem antiga**. O restante aparece no corpo. Ao editar essa página, o app atualiza o cabeçalho e conserva o nome físico, inclusive quando você altera o título.
 
-A beta reduz o APK de 9,993 MB para 1,424 MB em relação à 0.13.9.b.2 local, com R8, redução de recursos e Baseline Profile próprio. A série também otimizou prévias e indexação de Recentes. Confira [mudanças, medições, limitações e instalação](docs/release-0.13.9.b.3.md).
+A mesma regra vale para arquivos externos que sigam esse padrão. Sem o cabeçalho inicial, o nome físico fornece o título. Em `Viagem.md`, uma linha como `# Primeiro dia` faz parte do conteúdo. Abrir a pasta não renomeia as notas em lote.
 
-## Canais de desenvolvimento e distribuição
+## Backup, exportação e restauração
 
-| Canal | Versão | Uso |
-| --- | --- | --- |
-| Lab | Versão em desenvolvimento | Depuração e testes ADB com pacote isolado; APKs em `Lab/`. |
-| Beta | `x.y.z-b.N` | Uso e diagnóstico; APKs em `Beta-teste/`. |
-| Candidata estável | `x.y.z-rc.N` | Validação final; APKs em `Beta-teste/Rc-estável/`. |
-| Estável oficial | `x.y.z` | Distribuição estável; APKs em `Oficial-release/`. |
+Em **Ajustes → Arquivos**, escolha o que deseja transportar.
 
-As pastas são locais e ignoradas pelo Git. Versões anteriores, incluindo a preview `0.13.9.b.3`, conservam seus identificadores históricos. Beta e RC usam o pacote oficial com assinatura de desenvolvimento compatível; a chave de produção pode exigir migração para a estável. A atualização também exige um `versionCode` superior. Consulte [versões, assinatura e comandos](VERSOES.md).
+| Ação | Conteúdo e destino |
+| --- | --- |
+| Exportar uma nota | Um ZIP com o Markdown da página e as imagens vinculadas que o app conseguiu reunir. |
+| Exportar espaço | Um ZIP com a hierarquia, as notas e as imagens reconhecidas, inclusive imagens sem referência. Use uma raiz dedicada para evitar incluir fotos alheias à coleção. |
+| Restaurar ou importar | Escolha o ZIP ou um pacote .me compatível, confira o resumo e crie uma pasta nova para a restauração. A origem permanece disponível. |
+
+Para abrir Markdown já existente, selecione a pasta que contém os arquivos. A importação avulsa de Markdown foi retirada dos Ajustes. A galeria, a lixeira de imagens e a migração assistida experimentadas durante as Labs também ficaram fora da preview.
+
+O leitor de ZIP aplica limites de 8 MiB por nota, 16 MiB por imagem, 1 GiB para a coleção e 20.000 entradas. Leia os avisos sobre referências sem destino ou cópias parciais antes de continuar. Guarde o original até abrir as notas e conferir as imagens no destino. O ZIP transporta os arquivos da coleção. Preferências de perfil, índice, rascunhos e histórico temporário do editor ficam no aparelho.
+
+## Salvamento e alterações externas
+
+O Android concede acesso à árvore pelo Storage Access Framework (SAF). O Vibrancy mantém um rascunho privado enquanto você escreve. Antes de substituir uma nota, confere a revisão pelo SHA-256. A gravação passa por um arquivo temporário, um backup do original e uma conferência do conteúdo gravado. Um registro local permite concluir a recuperação ao reabrir a coleção.
+
+Se outro aplicativo modificar o mesmo arquivo, preserve a edição pendente antes de resolver o conflito. Evite editar a mesma página em dois aplicativos ao mesmo tempo. Ao voltar ao Vibrancy, aguarde a conferência da pasta. Em coleções grandes, a varredura e a restauração podem levar algum tempo.
 
 ## Um editor que acompanha a escrita
 
@@ -84,30 +113,26 @@ No modo de leitura, o contador considera letras, espaços e pontuação do corpo
 
 ## Organize e personalize
 
-**Recentes** reúne as páginas pela última alteração. A nota mais recente recebe uma prévia maior, miniaturas de até três fotos e um contador para as demais. Segure uma nota para fixá-la no destaque ou apagá-la com confirmação. A beta 0.13.9.b.2 guarda títulos e prévias em um índice SQLite privado e reconstruível. Recentes consulta a primeira página e a nota fixada ao abrir. A biblioteca confere as alterações em segundo plano. O editor abre o Markdown original, e a busca por conteúdo examina o corpo inteiro.
+**Recentes** mostra as páginas pela última alteração, sem exibir o caminho. A nota em destaque pode ser fixada e exibe prévias de fotos e tarefas. Um índice SQLite privado e reconstruível acelera a abertura da lista. Ao abrir a nota, o editor lê o Markdown original.
 
-Deslize abaixo da busca para abrir a **Biblioteca**. Crie pastas, expanda uma delas para consultar suas notas e segure uma página para movê-la. O ícone muda para uma pasta aberta enquanto a lista está expandida. Na Biblioteca privada legada, excluir uma pasta devolve suas notas à lista Sem pasta. A busca permite filtrar por título ou conteúdo enquanto o campo está em edição.
+Deslize abaixo da busca para abrir a **Biblioteca**. Crie pastas e subpastas, expanda uma pasta para ver o conteúdo e segure uma página para movê-la. A busca permite procurar pelo título ou pelo conteúdo. Use a Biblioteca para distinguir páginas homônimas em pastas diferentes.
 
 No primeiro acesso, o app apresenta suas ferramentas e permite escolher nome, foto de perfil e fundo. Essas opções também ficam em **Ajustes → Perfil**. Os fundos Original, Sálvia, Areia, Névoa azul e Lavanda possuem variantes para os temas claro e escuro.
 
-## Seus arquivos
-
-O salvamento automático mantém um checkpoint de recuperação e usa uma troca recuperável na pasta compartilhada, verificando a revisão antes de sobrescrever. Se houver conflito, o editor oferece salvar a edição como uma nova nota. O rodapé informa alterações pendentes, salvamento e falhas.
-
-Cada nota tem um ID próprio. Títulos iguais podem coexistir, e mudar o título conserva a identidade da página e seus vínculos. Uma nota pode conter apenas título ou apenas corpo. Na coleção compartilhada, esvaziar os dois conserva o arquivo salvo. Uma nova nota abandonada vazia não cria arquivo.
-
-- **Exportar uma nota** gera Markdown UTF-8.
-- **Exportar todas** gera um ZIP com os Markdown e suas imagens. Uma cópia parcial pede confirmação quando existem notas ilegíveis ou fotos ausentes.
-- **Importar Markdown** aceita arquivos UTF-8 de até 4 MiB no legado e 8 MiB na coleção compartilhada e cria uma nova nota.
-- Para abrir fotos e vínculos em outro leitor, extraia o ZIP preservando os nomes dos arquivos e a pasta `attachments/`.
-
-Datas originais, perfil e fixação ficam fora do ZIP. O Android permite restaurar a coleção ZIP na pasta escolhida. Sublinhado usa HTML, e tarefas e riscado dependem das extensões aceitas pelo leitor externo. No espaço compartilhado a limpeza de fotos é manual. No legado, fotos removidas passam por uma carência de pelo menos sete dias e uma nova checagem de referências antes da limpeza.
-
 ## Instalar
 
-Baixe o APK da [release principal 0.13.8](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.8) ou escolha uma [preview](https://github.com/vni-l/Vibrancy/releases) e abra-o no Android. O app requer **Android 8.0 ou posterior**. A beta 0.13.9-b.4 usa um APK não depurável e otimizado, com o certificado temporário usado nas betas anteriores. As versões históricas distribuídas como Debug conservam seus APKs originais.
+O app requer **Android 8.0 ou posterior**. Baixe o APK nos arquivos da [preview b.6](https://github.com/vni-l/Vibrancy/releases/tag/v0.13.9-b.6) e abra-o no Android. Confira se o instalador oferece uma atualização. Para atualizar, o pacote e o certificado precisam ser compatíveis e o código da versão precisa avançar. Faça um backup antes de trocar de versão. Desinstalar apaga os dados privados do app.
 
-Atualizar uma instalação exige o mesmo pacote e certificado. Exporte as notas antes de desinstalar, pois o Android remove os arquivos privados do aplicativo.
+## Canais de desenvolvimento e distribuição
+
+| Canal | Versão | Uso |
+| --- | --- | --- |
+| Lab | Versão em desenvolvimento | Depuração e testes ADB com pacote isolado; APKs em `Lab/`. |
+| Beta | `x.y.z-b.N` | Uso e diagnóstico; APKs em `Beta-teste/`. |
+| Candidata estável | `x.y.z-rc.N` | Validação final; APKs em `Beta-teste/Rc-estável/`. |
+| Estável oficial | `x.y.z` | Distribuição estável; APKs em `Oficial-release/`. |
+
+As pastas são locais e ignoradas pelo Git. Versões anteriores, incluindo a preview `0.13.9.b.3`, conservam seus identificadores históricos. Beta e RC usam o pacote oficial com assinatura de desenvolvimento compatível; a chave de produção pode exigir migração para a estável. A atualização também exige um `versionCode` superior. Consulte [versões, assinatura e comandos](https://github.com/vni-l/Vibrancy/blob/v0.13.9-b.6/VERSOES.md).
 
 ## Compilar e verificar
 
@@ -115,11 +140,11 @@ O projeto usa Kotlin, Jetpack Compose e Material 3. Prepare JDK 21, Android SDK 
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-./gradlew :app:archiveLab
-# Informe uma versão e código novos para packageUpdate; consulte VERSOES.md
+# Para gerar uma Lab, escolha um número e um código ainda disponíveis.
+./gradlew :app:archiveLab -PvibrancyLab="$LAB" -PvibrancyVersionCode="$CODE"
 ```
 
-O Lab fica em `Lab/`; a Beta em `Beta-teste/`; a RC em `Beta-teste/Rc-estável/`; e a estável em `Oficial-release/`. Consulte [a convenção de versões](VERSOES.md) para a numeração e a organização dos arquivos. No Windows, use `gradlew.bat`. A primeira compilação baixa as dependências. O APK Lab usa o identificador isolado `.lab` para testes via ADB.
+Para reproduzir o código desta preview, consulte a tag `v0.13.9-b.6`. A primeira compilação baixa as dependências. No Windows, use `gradlew.bat`. A Lab usa um pacote separado com sufixo `.lab`. O isolamento do pacote não impede que duas instalações acessem os mesmos arquivos se você autorizar a mesma raiz. Use uma pasta exclusiva para testes.
 
 ## Estrutura do código
 
@@ -129,8 +154,9 @@ O Lab fica em `Lab/`; a Beta em `Beta-teste/`; a RC em `Beta-teste/Rc-estável/`
 | Recentes e Biblioteca | `HomeNotes`, `LibraryScreen`, `NoteCatalog`, `NoteIndex`, `RecentPreviewCache` | Selecionam o destaque, exibem pastas, mantêm o índice e preparam páginas e prévias. |
 | Editor | `NotePreviews`, `MarkdownField`, `MarkdownInput`, `EditorMarkdownParser`, `MarkdownDisplay` | Compõem o editor, tratam entrada e seleção e projetam os estilos sobre o Markdown. |
 | Histórico e contagem | `EditHistory`, `EditorValue`, `NoteCountSnapshot` | Restauram ações e cursor e reaproveitam a contagem do texto visível. |
-| Dados locais | `NoteStore`, `DraftStore`, `NoteLibrary` | Guardam notas Markdown, checkpoint do editor e organização da Biblioteca. |
-| Importação, exportação e imagens | `MarkdownTransfer`, `NoteArchive`, `AttachmentMaintenance`, `WorkspacePhoto` | Leem arquivos selecionados, montam o ZIP, tratam anexos e guardam a foto do perfil. |
+| Arquivos e identidade | `TreeStorage`, `NoteStore`, `NoteIdentity`, `PhysicalNotes` | Percorrem a raiz SAF, conferem revisões, resolvem identidades e atualizam links. |
+| Edição e recuperação | `Note`, `DraftStore`, `NotesViewModel` | Interpretam os títulos antigos, preservam o corpo e coordenam o salvamento e a retomada. |
+| ZIP e anexos | `NoteArchive`, `CollectionZip`, `PortableLinks`, `ContentImage` | Verificam referências e imagens, montam o pacote e validam os arquivos restaurados. |
 | Build e entrega | `app/build.gradle.kts`, `scripts/package-lab.py`, `scripts/package-update.py`, `app/src/productionProfiles/` | Configuram variantes, validam os APKs e mantêm o perfil de execução otimizado. |
 
-O código de produção está em `app/src/main/java/com/vibrancy/android/` e os testes em `app/src/test/`. O [mapa completo da arquitetura](docs/arquitetura.md) explica cada arquivo, o fluxo de abertura e salvamento, a localização dos dados e a stack. O [relatório da 0.13.9.b.3](docs/performance-0140/08-runtime-distribuicao.md) documenta a entrega e as medições em aparelho.
+Consulte a [arquitetura da b.6](https://github.com/vni-l/Vibrancy/blob/v0.13.9-b.6/docs/arquitetura.md) e o [histórico de builds](https://github.com/vni-l/Vibrancy/blob/v0.13.9-b.6/VERSOES.md). O código Android fica em `app/src/main/java/com/vibrancy/android/` e os testes JVM em `app/src/test/`.
